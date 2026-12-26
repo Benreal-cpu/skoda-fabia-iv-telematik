@@ -174,22 +174,50 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
             <div className="reserve-marker" title="7,0 Liter Reserve" />
           </div>
 
+          {/* 5x 10-Liter Chamber Visualization highlighting the +10L Fabia IV 50L Tank Option */}
+          <div className="tank-chambers" aria-label="50-Liter-Kammeranzeige in 10-Liter-Blöcken">
+            {[
+              { cap: 10, label: '0–10 L' },
+              { cap: 20, label: '10–20 L' },
+              { cap: 30, label: '20–30 L' },
+              { cap: 40, label: '40L Serie' },
+              { cap: 50, label: '+10L Bonus', isBonus: true },
+            ].map((ch, idx) => {
+              const chamberStart = idx * 10;
+              const fillPct = Math.max(
+                0,
+                Math.min(100, ((analytics.estimatedRemainingLiters - chamberStart) / 10) * 100)
+              );
+              return (
+                <div
+                  key={ch.cap}
+                  className={`tank-chamber ${ch.isBonus ? 'tank-chamber-bonus' : ''}`}
+                >
+                  <div
+                    className={`tank-chamber-fill ${analytics.isReserveWarning ? 'amber' : ''}`}
+                    style={{ width: `${fillPct}%` }}
+                  />
+                  <span className="tank-chamber-label">{ch.label}</span>
+                </div>
+              );
+            })}
+          </div>
+
           <div
             style={{
               display: 'flex',
               justifyContent: 'space-between',
               fontSize: '0.71rem',
               color: 'var(--text-muted)',
-              marginTop: '6px',
+              marginTop: '7px',
             }}
             className="tabular"
           >
-            <span>0 L</span>
-            <span style={{ color: 'var(--crimson)' }}>7L Res.</span>
-            <span>20 L</span>
-            <span>30 L</span>
-            <span>40 L (Serie)</span>
-            <span style={{ color: 'var(--emerald-bright)', fontWeight: 700 }}>50 L</span>
+            <span style={{ color: 'var(--crimson)' }}>Reserve ab 7,0 L</span>
+            <span>40 L Serien-Limit</span>
+            <span style={{ color: 'var(--emerald-bright)', fontWeight: 700 }}>
+              50,0 L Langstrecken-Tank
+            </span>
           </div>
 
           {analytics.isReserveWarning && (

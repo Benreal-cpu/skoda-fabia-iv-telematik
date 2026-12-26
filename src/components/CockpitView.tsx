@@ -107,20 +107,32 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
     return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
   };
 
-  // Speedometer SVG Arc math (240 deg sweep from -210 deg to +30 deg)
+  // Virtual Cockpit Chrono-Speedometer Geometry (Symmetrical 244.8° sweep around 12 o'clock = 100 km/h)
   const maxGaugeSpeed = 200;
   const speedRatio = Math.min(1, Math.max(0, live.speedKmh / maxGaugeSpeed));
-  const arcRadius = 92;
+  const cx = 125;
+  const cy = 122;
+  const arcRadius = 86;
+  const startDeg = 147.6;
+  const sweepDeg = 244.8;
   const arcCircumference = 2 * Math.PI * arcRadius;
-  const sweepFraction = 0.68; // ~245 degrees
-  const totalArcLen = arcCircumference * sweepFraction;
+  const totalArcLen = arcCircumference * (sweepDeg / 360);
   const activeArcLen = totalArcLen * speedRatio;
-  const speedColor =
-    live.speedKmh > 140
-      ? 'var(--crimson)'
-      : live.speedKmh > 120
-        ? 'var(--amber)'
-        : 'var(--emerald)';
+
+  const activeAngleRad = ((startDeg + speedRatio * sweepDeg) * Math.PI) / 180;
+  const tipX = cx + arcRadius * Math.cos(activeAngleRad);
+  const tipY = cy + arcRadius * Math.sin(activeAngleRad);
+
+  const isHighAutobahn = live.speedKmh > 135;
+  const isCoastingCutOff = live.speedKmh > 18 && live.gLong < -0.08;
+  const driveStateLabel =
+    live.speedKmh < 2
+      ? 'BEREIT · STOPP'
+      : isCoastingCutOff
+        ? 'ECO · 0,0 L SCHUB'
+        : isHighAutobahn
+          ? 'AUTOBAHN DYNAMIK'
+          : 'TSI EFFIZIENZ';
 
   // G-Force radar dot position (max scale 0.7g = 56px radius)
   const maxGScale = 0.7;
@@ -344,67 +356,169 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
 
           <div className="speedo-stage">
             <svg
-              viewBox="0 0 230 175"
-              style={{ width: '100%', maxWidth: '285px', overflow: 'visible' }}
+              viewBox="0 0 250 198"
+              style={{ width: '100%', maxWidth: '304px', overflow: 'visible' }}
               aria-hidden="true"
             >
+              <defs>
+                <linearGradient id="skodaSpeedGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#0ec271" />
+                  <stop offset="60%" stopColor="#2cf29c" />
+                  <stop offset="100%" stopColor={isHighAutobahn ? '#f59e0b' : '#7bfad0'} />
+                </linearGradient>
+                <radialGradient id="dialInnerGlow" cx="50%" cy="52%" r="50%">
+                  <stop offset="0%" stopColor="hsla(158, 84%, 46%, 0.12)" />
+                  <stop offset="100%" stopColor="hsla(212, 38%, 3%, 0)" />
+                </radialGradient>
+              </defs>
+
+              {/* Subtle Inner Instrument Depth */}
+              <circle cx={cx} cy={cy} r="72" fill="url(#dialInnerGlow)" />
+
+              {/* Outer Machined Scale Ticks (0..200 km/h every 10 km/h) */}
+              {Array.from({ length: 21 }, (_, idx) => {
+                const spd = idx * 10;
+                const isMajor = spd % 20 === 0;
+                const isLabel = spd % 40 === 0;
+                const deg = startDeg + (spd / maxGaugeSpeed) * sweepDeg;
+                const rad = (deg * Math.PI) / 180;
+                const rInner = isMajor ? 97 : 100;
+                const rOuter = 104.5;
+                const x1 = cx + rInner * Math.cos(rad);
+                const y1 = cy + rInner * Math.sin(rad);
+                const x2 = cx + rOuter * Math.cos(rad);
+                const y2 = cy + rOuter * Math.sin(rad);
+                const lx = cx + 116 * Math.cos(rad);
+                const ly = cy + 116 * Math.sin(rad) + 3.5;
+                const passed = live.speedKmh >= spd && live.speedKmh > 0;
+
+                return (
+                  <g key={spd}>
+                    <line
+                      x1={x1}
+                      y1={y1}
+                      x2={x2}
+                      y2={y2}
+                      stroke={
+                        passed
+                          ? 'var(--emerald-bright)'
+                          : isMajor
+                            ? 'hsla(206, 26%, 82%, 0.42)'
+                            : 'hsla(206, 20%, 70%, 0.18)'
+                      }
+                      strokeWidth={isMajor ? '2' : '1.2'}
+                      strokeLinecap="round"
+                    />
+                    {isLabel && (
+                      <text
+                        x={lx}
+                        y={ly}
+                        textAnchor="middle"
+                        fill={passed ? 'var(--text-primary)' : 'var(--text-muted)'}
+                        fontSize="9.5"
+                        fontWeight="680"
+                        style={{ fontVariantNumeric: 'tabular-nums' }}
+                      >
+                        {spd}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+
               {/* Background Track Arc */}
               <circle
-                cx="115"
-                cy="112"
+                cx={cx}
+                cy={cy}
                 r={arcRadius}
                 fill="none"
-                stroke="hsl(210, 20%, 13%)"
-                strokeWidth="12"
+                stroke="hsl(212, 24%, 12%)"
+                strokeWidth="11.5"
                 strokeLinecap="round"
                 strokeDasharray={`${totalArcLen} ${arcCircumference}`}
-                transform="rotate(148 115 112)"
+                transform={`rotate(${startDeg} ${cx} ${cy})`}
               />
-              {/* Active Speed Arc */}
+
+              {/* Active Gradient Speed Arc */}
               <circle
-                cx="115"
-                cy="112"
+                cx={cx}
+                cy={cy}
                 r={arcRadius}
                 fill="none"
-                stroke={speedColor}
-                strokeWidth="12"
+                stroke="url(#skodaSpeedGrad)"
+                strokeWidth="11.5"
                 strokeLinecap="round"
                 strokeDasharray={`${activeArcLen} ${arcCircumference}`}
-                transform="rotate(148 115 112)"
-                style={{ transition: 'stroke-dasharray 200ms linear, stroke 200ms ease' }}
+                transform={`rotate(${startDeg} ${cx} ${cy})`}
+                style={{ transition: 'stroke-dasharray 180ms linear' }}
               />
+
+              {/* Glowing Indicator Tip Dot */}
+              <circle
+                cx={tipX}
+                cy={tipY}
+                r="6.2"
+                fill="#eafff5"
+                stroke={isHighAutobahn ? 'var(--amber)' : 'var(--emerald)'}
+                strokeWidth="2.5"
+              />
+
+              {/* Digital Center Readout */}
               <text
-                x="115"
-                y="112"
+                x={cx}
+                y={cy + 2}
                 textAnchor="middle"
                 fill="var(--text-primary)"
                 fontSize="58"
                 fontWeight="800"
-                letterSpacing="-2"
+                letterSpacing="-2.4"
                 style={{ fontVariantNumeric: 'tabular-nums' }}
               >
                 {Math.round(live.speedKmh)}
               </text>
               <text
-                x="115"
-                y="136"
+                x={cx}
+                y={cy + 23}
                 textAnchor="middle"
-                fill="var(--text-secondary)"
-                fontSize="12.5"
-                fontWeight="650"
-                letterSpacing="1.4"
+                fill="var(--emerald-bright)"
+                fontSize="11"
+                fontWeight="750"
+                letterSpacing="1.8"
               >
-                KM/H GPS
+                KM/H · GPS
               </text>
+
+              {/* Drive Mode Pill inside Dial */}
+              <rect
+                x={cx - 58}
+                y={cy + 34}
+                width="116"
+                height="19"
+                rx="9.5"
+                fill="hsla(212, 28%, 9%, 0.92)"
+                stroke="hsla(206, 26%, 86%, 0.14)"
+              />
               <text
-                x="115"
-                y="157"
+                x={cx}
+                y={cy + 46.8}
+                textAnchor="middle"
+                fill={isCoastingCutOff ? 'var(--emerald-bright)' : 'var(--text-secondary)'}
+                fontSize="8.8"
+                fontWeight="740"
+                letterSpacing="0.8"
+              >
+                {driveStateLabel}
+              </text>
+
+              <text
+                x={cx}
+                y={cy + 69}
                 textAnchor="middle"
                 fill="var(--text-muted)"
-                fontSize="11"
-                fontWeight="500"
+                fontSize="10.5"
+                fontWeight="540"
               >
-                Fabia-Tacho ca. {fabiaClusterSpeed} km/h
+                Fabia-Kombiinstrument ca. {fabiaClusterSpeed} km/h
               </text>
             </svg>
           </div>
@@ -565,12 +679,27 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
               <text x="0" y="64" textAnchor="middle" fill="var(--text-muted)" fontSize="8">
                 BESCHL.
               </text>
-              {/* Live G-Ball */}
+              {/* Live G-Ball with Halo */}
               <circle
                 cx={dotX}
                 cy={dotY}
-                r="7.5"
-                fill={totalG > 0.42 ? 'var(--crimson)' : totalG > 0.26 ? 'var(--amber)' : 'var(--emerald)'}
+                r="14"
+                fill={
+                  totalG > 0.42
+                    ? 'hsla(353, 85%, 59%, 0.22)'
+                    : totalG > 0.26
+                      ? 'hsla(38, 94%, 56%, 0.22)'
+                      : 'hsla(155, 84%, 45%, 0.2)'
+                }
+                style={{ transition: 'cx 120ms linear, cy 120ms linear' }}
+              />
+              <circle
+                cx={dotX}
+                cy={dotY}
+                r="6.8"
+                fill={totalG > 0.42 ? 'var(--crimson)' : totalG > 0.26 ? 'var(--amber)' : 'var(--emerald-bright)'}
+                stroke="#ffffff"
+                strokeWidth="1.4"
                 style={{ transition: 'cx 120ms linear, cy 120ms linear' }}
               />
             </svg>

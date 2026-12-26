@@ -184,35 +184,86 @@ export const TripsScoreView: React.FC<TripsScoreViewProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       {/* Overall 5-Pillar Telematics Score */}
       <section className="panel">
-        <div className="panel-header">
+        <div
+          className="panel-header"
+          style={{ alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}
+        >
           <div>
             <span className="eyebrow">100 % Privat auf deinem Gerät · Keine Versicherung</span>
-            <h2 className="panel-title" style={{ fontSize: '1.15rem', marginTop: '2px' }}>
+            <h2 className="panel-title" style={{ fontSize: '1.16rem', marginTop: '3px' }}>
               Dein Fabia-Telematik-Score ({trips.length} Fahrten)
             </h2>
+            <p className="panel-desc">
+              Fahrstil-Einstufung:{' '}
+              <strong
+                style={{
+                  color:
+                    avgScore.overall >= 88
+                      ? 'var(--emerald-bright)'
+                      : avgScore.overall >= 75
+                        ? 'var(--amber)'
+                        : 'var(--crimson)',
+                }}
+              >
+                {avgScore.overall >= 90
+                  ? 'Exzellent · TSI-Schonend'
+                  : avgScore.overall >= 80
+                    ? 'Souverän & Effizient'
+                    : 'Dynamisch · Sparpotenzial'}
+              </strong>
+            </p>
           </div>
-          <div
-            style={{
-              padding: '8px 14px',
-              borderRadius: '14px',
-              background:
-                avgScore.overall >= 88
-                  ? 'var(--emerald-soft)'
-                  : avgScore.overall >= 75
-                    ? 'var(--amber-soft)'
-                    : 'var(--crimson-soft)',
-              color:
-                avgScore.overall >= 88
-                  ? 'var(--emerald-bright)'
-                  : avgScore.overall >= 75
-                    ? 'var(--amber)'
-                    : 'var(--crimson)',
-              fontWeight: 800,
-              fontSize: '1.4rem',
-            }}
-            className="tabular"
-          >
-            {avgScore.overall} / 100
+
+          {/* Radial SVG Score Ring */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <svg width="78" height="78" viewBox="0 0 78 78" aria-label={`Score ${avgScore.overall} von 100`}>
+              <circle
+                cx="39"
+                cy="39"
+                r="32"
+                fill="hsla(212, 36%, 4%, 0.9)"
+                stroke="hsl(212, 22%, 14%)"
+                strokeWidth="6.5"
+              />
+              <circle
+                cx="39"
+                cy="39"
+                r="32"
+                fill="none"
+                stroke={
+                  avgScore.overall >= 88
+                    ? 'var(--emerald-bright)'
+                    : avgScore.overall >= 75
+                      ? 'var(--amber)'
+                      : 'var(--crimson)'
+                }
+                strokeWidth="6.5"
+                strokeLinecap="round"
+                strokeDasharray={`${(avgScore.overall / 100) * 201.06} 201.06`}
+                transform="rotate(-90 39 39)"
+              />
+              <text
+                x="39"
+                y="41"
+                textAnchor="middle"
+                fill="var(--text-primary)"
+                fontSize="20"
+                fontWeight="820"
+                style={{ fontVariantNumeric: 'tabular-nums' }}
+              >
+                {avgScore.overall}
+              </text>
+              <text
+                x="39"
+                y="54"
+                textAnchor="middle"
+                fill="var(--text-muted)"
+                fontSize="8.5"
+                fontWeight="700"
+              >
+                / 100
+              </text>
+            </svg>
           </div>
         </div>
 

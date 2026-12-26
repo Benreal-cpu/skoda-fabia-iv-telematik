@@ -1,42 +1,60 @@
 :root {
   color-scheme: dark;
-  /* True AMOLED Pitch-Black & Graphite Elevation Tokens (Galaxy S24 Ultra optimized) */
-  --bg-oled: hsl(210, 33%, 2%);
-  --bg-surface-1: hsl(210, 26%, 6%);
-  --bg-surface-2: hsl(210, 22%, 9.5%);
-  --bg-surface-3: hsl(210, 19%, 13.5%);
-  --bg-elevated: linear-gradient(180deg, hsl(210, 22%, 10%) 0%, hsl(210, 26%, 6.5%) 100%);
 
-  /* Hairline Neutral Borders & Subtle Surface Depth */
-  --border-subtle: hsla(208, 24%, 82%, 0.08);
-  --border-strong: hsla(208, 24%, 84%, 0.16);
-  --shadow-panel: 0 10px 28px -12px rgba(0, 0, 0, 0.85), inset 0 1px 0 hsla(0, 0%, 100%, 0.04);
+  /* Škoda Modern Solid · True AMOLED & Brushed Gunmetal Surfaces (Galaxy S24 Ultra) */
+  --bg-oled: hsl(212, 38%, 2%);
+  --bg-surface-1: hsl(212, 27%, 6.2%);
+  --bg-surface-2: hsl(212, 23%, 9.6%);
+  --bg-surface-3: hsl(212, 20%, 13.8%);
+  --bg-elevated: linear-gradient(
+    180deg,
+    hsla(210, 24%, 11.2%, 0.94) 0%,
+    hsla(212, 28%, 6.2%, 0.98) 100%
+  );
+  --bg-instrument: radial-gradient(
+    88% 72% at 50% 40%,
+    hsla(160, 48%, 13%, 0.24) 0%,
+    hsl(212, 38%, 2.2%) 76%
+  );
 
-  /* Typography Colors */
-  --text-primary: hsl(206, 30%, 96%);
-  --text-secondary: hsl(208, 16%, 70%);
-  --text-muted: hsl(208, 13%, 48%);
+  /* Neutral Hairline Borders & Machined Specular Depth (No Glowing Colored Borders) */
+  --border-subtle: hsla(206, 26%, 84%, 0.085);
+  --border-strong: hsla(206, 26%, 88%, 0.16);
+  --shadow-panel:
+    0 16px 36px -16px rgba(0, 0, 0, 0.92),
+    inset 0 1px 0 hsla(198, 40%, 96%, 0.075),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.65);
+  --shadow-tile:
+    0 6px 16px -10px rgba(0, 0, 0, 0.75),
+    inset 0 1px 0 hsla(200, 30%, 96%, 0.05);
 
-  /* Automotive Škoda Emerald & Telemetry Status Tokens (Zero Purple) */
-  --emerald: hsl(154, 82%, 44%);
-  --emerald-bright: hsl(152, 86%, 54%);
-  --emerald-soft: hsla(154, 82%, 44%, 0.13);
-  --amber: hsl(37, 92%, 55%);
-  --amber-soft: hsla(37, 92%, 55%, 0.14);
-  --crimson: hsl(354, 84%, 58%);
-  --crimson-soft: hsla(354, 84%, 58%, 0.15);
-  --sky: hsl(198, 86%, 56%);
-  --sky-soft: hsla(198, 86%, 56%, 0.13);
+  /* Typography Tokens */
+  --text-primary: hsl(204, 32%, 96.5%);
+  --text-secondary: hsl(208, 17%, 72%);
+  --text-muted: hsl(208, 13%, 50%);
 
-  /* Typography Families (100% Offline Zero-Latency Stack) */
+  /* Škoda Electric Emerald & Telemetry Accents (Zero Purple) */
+  --emerald: hsl(155, 84%, 45%);
+  --emerald-bright: hsl(158, 88%, 58%);
+  --emerald-soft: hsla(155, 84%, 45%, 0.14);
+  --emerald-fill: linear-gradient(90deg, hsl(156, 84%, 39%) 0%, hsl(159, 88%, 54%) 100%);
+  --amber: hsl(38, 94%, 56%);
+  --amber-soft: hsla(38, 94%, 56%, 0.15);
+  --amber-fill: linear-gradient(90deg, hsl(33, 92%, 48%) 0%, hsl(42, 96%, 60%) 100%);
+  --crimson: hsl(353, 85%, 59%);
+  --crimson-soft: hsla(353, 85%, 59%, 0.16);
+  --sky: hsl(197, 88%, 58%);
+  --sky-soft: hsla(197, 88%, 58%, 0.14);
+
+  /* Offline Zero-Latency Font Stack */
   --font-sans: 'Inter', 'SamsungOne', 'Roboto', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 
   /* Geometry */
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 20px;
-  --nav-height: 70px;
+  --radius-sm: 11px;
+  --radius-md: 15px;
+  --radius-lg: 22px;
+  --nav-height: 78px;
 }
 
 *,
@@ -50,6 +68,12 @@ body {
   margin: 0;
   padding: 0;
   background-color: var(--bg-oled);
+  background-image: radial-gradient(
+    120% 34% at 50% -8%,
+    hsla(158, 76%, 34%, 0.16) 0%,
+    hsla(212, 38%, 4%, 0) 72%
+  );
+  background-attachment: fixed;
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 15px;
@@ -74,11 +98,11 @@ button {
 /* App Shell */
 .app-shell {
   min-height: 100dvh;
-  max-width: 1120px;
+  max-width: 1140px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom, 0px) + 18px);
+  padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom, 0px) + 22px);
 }
 
 /* Top Telemetry Status Header */
@@ -86,9 +110,13 @@ button {
   position: sticky;
   top: 0;
   z-index: 30;
-  background: hsla(210, 33%, 2%, 0.88);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: linear-gradient(
+    180deg,
+    hsla(212, 36%, 3.5%, 0.92) 0%,
+    hsla(212, 34%, 2.5%, 0.84) 100%
+  );
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
   border-bottom: 1px solid var(--border-subtle);
   padding: 12px 16px;
   display: flex;
@@ -100,27 +128,28 @@ button {
 .brand-group {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 12px;
   min-width: 0;
 }
 
 .brand-emblem {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: var(--bg-surface-2);
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, hsl(210, 24%, 13%) 0%, hsl(212, 28%, 6.5%) 100%);
   border: 1px solid var(--border-strong);
+  box-shadow: inset 0 1px 0 hsla(195, 50%, 95%, 0.08);
   display: grid;
   place-items: center;
-  color: var(--emerald);
+  color: var(--emerald-bright);
   flex-shrink: 0;
 }
 
 .brand-title {
   margin: 0;
   font-size: 0.98rem;
-  font-weight: 700;
-  letter-spacing: -0.015em;
+  font-weight: 740;
+  letter-spacing: -0.02em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -147,13 +176,14 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
+  padding: 5px 11px;
   border-radius: 999px;
   font-size: 0.73rem;
-  font-weight: 600;
+  font-weight: 650;
   letter-spacing: 0.01em;
-  background: var(--bg-surface-2);
+  background: hsla(212, 24%, 11%, 0.9);
   border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 hsla(0, 0%, 100%, 0.04);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -188,7 +218,7 @@ button {
   gap: 16px;
 }
 
-/* Panels & Surfaces */
+/* Panels & Instrument Binnacle Surfaces */
 .panel {
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
@@ -198,10 +228,11 @@ button {
 }
 
 .panel-oled {
-  background: var(--bg-oled);
+  background: var(--bg-instrument);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   padding: 18px;
+  box-shadow: var(--shadow-panel);
 }
 
 .panel-header {
@@ -214,9 +245,9 @@ button {
 
 .panel-title {
   margin: 0;
-  font-size: 1.02rem;
-  font-weight: 680;
-  letter-spacing: -0.015em;
+  font-size: 1.04rem;
+  font-weight: 700;
+  letter-spacing: -0.018em;
 }
 
 .panel-desc {
@@ -229,7 +260,7 @@ button {
   font-size: 0.64rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.055em;
   color: var(--text-muted);
   overflow-wrap: anywhere;
 }
@@ -270,7 +301,7 @@ button {
 
 @media (min-width: 720px) {
   .cockpit-grid {
-    grid-template-columns: 1.25fr 0.95fr;
+    grid-template-columns: 1.24fr 0.96fr;
   }
   .two-col-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -280,7 +311,6 @@ button {
   }
 }
 
-/* Landscape Phone Holder Mode (e.g. S24 Ultra rotated horizontally in car mount) */
 @media (orientation: landscape) and (max-height: 520px) {
   .cockpit-grid {
     grid-template-columns: 1.2fr 1fr;
@@ -290,28 +320,38 @@ button {
   }
 }
 
-/* Metric Tiles (Flat, un-nested, clean hierarchy) */
+/* Tactile Instrument Metric Tiles */
 .metric-box {
-  background: var(--bg-surface-1);
+  background: linear-gradient(
+    180deg,
+    hsla(210, 24%, 10.5%, 0.78) 0%,
+    hsla(212, 30%, 5.8%, 0.92) 100%
+  );
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   padding: 12px 14px;
+  box-shadow: var(--shadow-tile);
   display: flex;
   flex-direction: column;
   gap: 4px;
+  transition: border-color 160ms ease, transform 160ms ease;
+}
+
+.metric-box:hover {
+  border-color: var(--border-strong);
 }
 
 .metric-value {
-  font-size: 1.38rem;
-  font-weight: 720;
-  letter-spacing: -0.025em;
+  font-size: 1.4rem;
+  font-weight: 740;
+  letter-spacing: -0.028em;
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
 }
 
 .metric-unit {
-  font-size: 0.78rem;
-  font-weight: 500;
+  font-size: 0.77rem;
+  font-weight: 520;
   color: var(--text-secondary);
   margin-left: 4px;
 }
@@ -328,52 +368,36 @@ button {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 8px 0 4px;
+  padding: 6px 0 2px;
   position: relative;
 }
 
-.speedo-readout {
-  font-size: clamp(4.1rem, 15vw, 5.8rem);
-  font-weight: 780;
-  letter-spacing: -0.04em;
-  line-height: 0.94;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
-}
-
-.speedo-unit-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 6px;
-  font-size: 0.82rem;
-  color: var(--text-secondary);
-}
-
-/* Progress & Fuel Bars */
+/* Progress & Specular Liquid Fuel Bars */
 .bar-track {
   width: 100%;
   height: 10px;
   border-radius: 999px;
-  background: var(--bg-surface-3);
+  background: hsl(212, 26%, 11%);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.75);
   overflow: hidden;
   position: relative;
 }
 
 .bar-track-lg {
   height: 18px;
-  border-radius: 9px;
+  border-radius: 10px;
 }
 
 .bar-fill {
   height: 100%;
   border-radius: inherit;
-  background: var(--emerald);
-  transition: width 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  background: var(--emerald-fill);
+  box-shadow: inset 0 1px 0 hsla(0, 0%, 100%, 0.25);
+  transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .bar-fill-amber {
-  background: var(--amber);
+  background: var(--amber-fill);
 }
 
 .bar-fill-crimson {
@@ -386,10 +410,56 @@ button {
   bottom: 0;
   left: 14%;
   width: 2px;
-  background: hsla(354, 84%, 62%, 0.85);
+  background: hsla(353, 90%, 64%, 0.9);
 }
 
-/* Buttons (Large S24 Ultra Car-Mount Friendly Touch Targets >= 46px) */
+/* 5-Chamber 50L Tank Visualizer */
+.tank-chambers {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.tank-chamber {
+  position: relative;
+  height: 24px;
+  border-radius: 8px;
+  background: hsl(212, 26%, 10%);
+  border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.75);
+  overflow: hidden;
+}
+
+.tank-chamber-bonus {
+  border-color: hsla(206, 26%, 90%, 0.2);
+}
+
+.tank-chamber-fill {
+  height: 100%;
+  background: var(--emerald-fill);
+  box-shadow: inset 0 1px 0 hsla(0, 0%, 100%, 0.28);
+  transition: width 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tank-chamber-fill.amber {
+  background: var(--amber-fill);
+}
+
+.tank-chamber-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
+  font-weight: 720;
+  color: hsla(204, 30%, 96%, 0.9);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+  pointer-events: none;
+}
+
+/* Buttons (S24 Ultra Car-Mount Friendly >= 46px) */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -399,20 +469,23 @@ button {
   padding: 10px 16px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-strong);
-  background: var(--bg-surface-2);
+  background: linear-gradient(180deg, hsl(212, 22%, 13%) 0%, hsl(212, 25%, 9%) 100%);
+  box-shadow:
+    0 4px 12px -6px rgba(0, 0, 0, 0.8),
+    inset 0 1px 0 hsla(0, 0%, 100%, 0.06);
   color: var(--text-primary);
   font-size: 0.88rem;
-  font-weight: 640;
-  transition: transform 120ms ease, background-color 150ms ease, border-color 150ms ease;
+  font-weight: 650;
+  transition: transform 120ms ease, filter 150ms ease, border-color 150ms ease;
   user-select: none;
 }
 
 .btn:hover {
-  background: var(--bg-surface-3);
+  filter: brightness(1.1);
 }
 
 .btn:active {
-  transform: scale(0.98);
+  transform: scale(0.975);
 }
 
 .btn-sm {
@@ -423,30 +496,28 @@ button {
 }
 
 .btn-primary {
-  background: var(--emerald);
-  border-color: transparent;
-  color: #03150c;
-  font-weight: 730;
-}
-
-.btn-primary:hover {
-  background: var(--emerald-bright);
+  background: linear-gradient(180deg, hsl(156, 84%, 49%) 0%, hsl(155, 86%, 39%) 100%);
+  border-color: hsla(158, 90%, 72%, 0.25);
+  box-shadow:
+    0 8px 20px -8px hsla(155, 86%, 38%, 0.55),
+    inset 0 1px 0 hsla(0, 0%, 100%, 0.28);
+  color: #02160c;
+  font-weight: 760;
 }
 
 .btn-danger {
-  background: var(--crimson);
-  border-color: transparent;
+  background: linear-gradient(180deg, hsl(353, 86%, 62%) 0%, hsl(353, 84%, 50%) 100%);
+  border-color: hsla(353, 95%, 78%, 0.25);
+  box-shadow:
+    0 8px 20px -8px hsla(353, 85%, 45%, 0.5),
+    inset 0 1px 0 hsla(0, 0%, 100%, 0.22);
   color: #fff;
-  font-weight: 720;
-}
-
-.btn-danger:hover {
-  filter: brightness(1.08);
+  font-weight: 740;
 }
 
 .btn-amber {
   background: var(--amber-soft);
-  border-color: hsla(37, 92%, 55%, 0.35);
+  border-color: hsla(38, 94%, 56%, 0.35);
   color: var(--amber);
 }
 
@@ -471,7 +542,7 @@ button {
 
 .field label {
   font-size: 0.76rem;
-  font-weight: 600;
+  font-weight: 620;
   color: var(--text-secondary);
 }
 
@@ -480,18 +551,20 @@ button {
   padding: 8px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
-  background: var(--bg-oled);
+  background: hsla(212, 38%, 3.2%, 0.92);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.65);
   color: var(--text-primary);
   font-size: 0.9rem;
   outline: none;
-  transition: border-color 150ms ease;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 
 .input:focus {
   border-color: var(--emerald);
+  box-shadow: 0 0 0 3px hsla(155, 84%, 45%, 0.16);
 }
 
-/* Divider List Rows (Replaces over-nested cards) */
+/* Divider List Rows */
 .list-stack {
   display: flex;
   flex-direction: column;
@@ -515,77 +588,100 @@ button {
   padding-bottom: 2px;
 }
 
-/* Segmented Filter Pills */
+/* Recessed Machined Segmented Switch Rail */
 .segmented {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: hsla(212, 36%, 3.5%, 0.85);
+  border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7);
 }
 
 .seg-btn {
   padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface-1);
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text-secondary);
   font-size: 0.78rem;
-  font-weight: 620;
-  transition: all 140ms ease;
+  font-weight: 640;
+  transition: all 150ms ease;
+}
+
+.seg-btn:hover {
+  color: var(--text-primary);
 }
 
 .seg-btn.active {
-  background: var(--emerald-soft);
-  border-color: hsla(154, 82%, 44%, 0.45);
+  background: linear-gradient(180deg, hsla(155, 76%, 38%, 0.28) 0%, hsla(155, 82%, 30%, 0.18) 100%);
+  border-color: hsla(158, 84%, 56%, 0.35);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45), inset 0 1px 0 hsla(158, 90%, 80%, 0.12);
   color: var(--emerald-bright);
 }
 
-/* Bottom Thumb-Friendly S24 Ultra Navigation Bar */
+/* Floating Frosted-Glass S24 Ultra Bottom Dock */
 .bottom-nav {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 40;
-  background: hsla(210, 30%, 4%, 0.94);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border-top: 1px solid var(--border-strong);
-  padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+  padding: 0 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
 }
 
 .bottom-nav-inner {
-  max-width: 760px;
+  pointer-events: auto;
+  max-width: 680px;
   margin: 0 auto;
+  padding: 6px;
+  border-radius: 22px;
+  background: hsla(212, 30%, 6.5%, 0.9);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid var(--border-strong);
+  box-shadow:
+    0 20px 44px -10px rgba(0, 0, 0, 0.92),
+    inset 0 1px 0 hsla(195, 45%, 96%, 0.09);
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 4px;
 }
 
 .nav-tab {
-  border: none;
+  border: 1px solid transparent;
   background: transparent;
   color: var(--text-muted);
   padding: 7px 4px;
-  border-radius: var(--radius-md);
+  border-radius: 16px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  font-size: 0.7rem;
-  font-weight: 640;
-  transition: color 150ms ease, background-color 150ms ease;
+  gap: 3px;
+  font-size: 0.69rem;
+  font-weight: 660;
+  transition: color 160ms ease, background-color 160ms ease, transform 120ms ease;
 }
 
 .nav-tab:hover {
   color: var(--text-secondary);
 }
 
-.nav-tab.active {
-  color: var(--emerald-bright);
-  background: var(--emerald-soft);
+.nav-tab:active {
+  transform: scale(0.95);
 }
 
-/* Full-Screen Windshield HUD Overlay (Mirrored for Night Windshield Reflection) */
+.nav-tab.active {
+  color: var(--emerald-bright);
+  background: linear-gradient(180deg, hsla(155, 82%, 44%, 0.2) 0%, hsla(155, 82%, 34%, 0.1) 100%);
+  border-color: hsla(158, 84%, 56%, 0.24);
+  box-shadow: inset 0 1px 0 hsla(158, 90%, 80%, 0.1);
+}
+
+/* Full-Screen Windshield HUD Overlay */
 .hud-overlay {
   position: fixed;
   inset: 0;
@@ -617,7 +713,7 @@ button {
   inset: 0;
   z-index: 100;
   background: rgba(8, 3, 4, 0.96);
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(14px);
   overflow-y: auto;
   padding: 20px;
   display: flex;
@@ -638,18 +734,19 @@ button {
 /* Toast Notification Banner */
 .toast-banner {
   position: fixed;
-  top: 68px;
+  top: 70px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 80;
-  background: hsl(210, 24%, 12%);
+  background: hsla(212, 26%, 11%, 0.96);
+  backdrop-filter: blur(14px);
   border: 1px solid var(--border-strong);
   border-radius: 999px;
-  padding: 9px 16px;
+  padding: 9px 18px;
   font-size: 0.82rem;
-  font-weight: 620;
+  font-weight: 640;
   color: var(--text-primary);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.7);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.8);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -662,19 +759,20 @@ button {
   border-radius: var(--radius-lg);
   overflow: hidden;
   border: 1px solid var(--border-strong);
-  background: #040608;
+  background: #030507;
+  box-shadow: var(--shadow-panel);
   display: grid;
   grid-template-columns: 1fr;
 }
 
 .vehicle-hero img {
   width: 100%;
-  max-height: 230px;
+  max-height: 240px;
   object-fit: cover;
   display: block;
 }
 
 .vehicle-hero-caption {
   padding: 16px 18px;
-  background: linear-gradient(180deg, rgba(4, 6, 8, 0.2) 0%, #070b0f 35%);
+  background: linear-gradient(180deg, rgba(3, 5, 7, 0.15) 0%, #060a0e 35%);
 }
