@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Fabia 50L</string>
+    <string name="title_activity_main">Fabia 50L</string>
+    <string name="package_name">de.fabia4.telematik50l</string>
+    <string name="custom_url_scheme">de.fabia4.telematik50l</string>
+</resources>

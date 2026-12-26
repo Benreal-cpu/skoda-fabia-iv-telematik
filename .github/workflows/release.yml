@@ -1,0 +1,102 @@
+name: Build & Publish Release (APK + Offline PWA)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Versions-Tag für das Release (z. B. v1.0.0 oder v1.1.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build S24 Ultra APK & Offline Bundles
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: Versionsnummer ermitteln
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag_name }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Node.js 22 einrichten
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Java 21 (Temurin) für Android/Gradle einrichten
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Abhängigkeiten installieren
+        run: npm ci
+
+      - name: Version in package.json mit Release-Tag synchronisieren
+        run: npm pkg set version="${{ steps.meta.outputs.version }}"
+
+      - name: Code-Qualität prüfen (Oxlint)
+        run: npm run lint
+
+      - name: Offline-PWA & Einzeldatei-HTML bauen
+        run: |
+          npm run build
+          npm run build:singlefile
+          npx cap sync android
+
+      - name: Signierte Android-APK bauen (Galaxy S24 Ultra)
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Release-Dateien schnüren
+        run: |
+          mkdir -p release-assets
+          cp android/app/build/outputs/apk/release/app-release.apk \
+            "release-assets/fabia-iv-telematik-v${{ steps.meta.outputs.version }}.apk"
+          cp dist-singlefile/index.html \
+            "release-assets/skoda-fabia-iv-telematik-offline-v${{ steps.meta.outputs.version }}.html"
+          (cd dist && zip -r "../release-assets/fabia-iv-telematik-pwa-v${{ steps.meta.outputs.version }}.zip" .)
+          ls -lh release-assets
+
+      - name: Build-Artefakte in GitHub Actions hinterlegen
+        uses: actions/upload-artifact@v4
+        with:
+          name: fabia-iv-telematik-${{ steps.meta.outputs.tag }}
+          path: release-assets/*
+
+      - name: GitHub Release veröffentlichen (Jede Version direkt herunterladbar)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "Škoda Fabia IV Telematik ${{ steps.meta.outputs.tag }} (50L Offline Edition)"
+          generate_release_notes: true
+          body: |
+            ### Downloads für Samsung Galaxy S24 Ultra (100 % Offline, ohne Cloud)
+            - **`fabia-iv-telematik-v${{ steps.meta.outputs.version }}.apk`** *(Empfohlen)* – Direkt auf dem Galaxy S24 Ultra installierbare Android-App inkl. GPS, Wake-Lock und nativer Unterstützung für **Samsung Modi & Routinen** (*„App öffnen → Fabia 50L“*).
+            - **`skoda-fabia-iv-telematik-offline-v${{ steps.meta.outputs.version }}.html`** – Komplette App in einer einzigen Offline-HTML-Datei (z. B. für PC-Vorschau oder Backup-Archiv).
+            - **`fabia-iv-telematik-pwa-v${{ steps.meta.outputs.version }}.zip`** – Fertig gebautes Offline-PWA-Paket inkl. Service Worker.
+          files: |
+            release-assets/fabia-iv-telematik-v${{ steps.meta.outputs.version }}.apk
+            release-assets/skoda-fabia-iv-telematik-offline-v${{ steps.meta.outputs.version }}.html
+            release-assets/fabia-iv-telematik-pwa-v${{ steps.meta.outputs.version }}.zip

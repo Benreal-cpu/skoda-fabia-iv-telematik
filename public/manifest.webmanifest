@@ -1,0 +1,33 @@
+{
+  "name": "Škoda Fabia IV Telematik · 50L Offline",
+  "short_name": "Fabia 50L",
+  "description": "Offline Telematik-Cockpit, 50L-Tank-Manager, Fahrtenbuch & Wartung für Škoda Fabia IV (2023) auf dem Galaxy S24 Ultra.",
+  "start_url": "./?source=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#040608",
+  "theme_color": "#040608",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Fahrt Auto-Start (Android Auto)",
+      "short_name": "Auto-Start",
+      "description": "Startet sofort das OLED-Cockpit und die Fahrtaufzeichnung",
+      "url": "./?autostart=1"
+    },
+    {
+      "name": "50L Tankung eintragen",
+      "short_name": "Tanken",
+      "description": "Öffnet direkt den 50-Liter-Tank-Manager",
+      "url": "./?tab=fuel"
+    }
+  ]
+}
