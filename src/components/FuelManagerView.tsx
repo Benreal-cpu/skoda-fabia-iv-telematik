@@ -11,6 +11,7 @@ interface FuelManagerViewProps {
   analytics: FuelAnalytics;
   onAddFuelEntry: (entry: Omit<FuelEntry, 'id'>) => void;
   onDeleteFuelEntry: (id: string) => void;
+  onSyncTankLiters: (liters: number | null) => void;
 }
 
 export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
@@ -20,6 +21,7 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
   analytics,
   onAddFuelEntry,
   onDeleteFuelEntry,
+  onSyncTankLiters,
 }) => {
   const [showForm, setShowForm] = useState(false);
   const [odometerKm, setOdometerKm] = useState(String(Math.round(vehicle.odometerKm)));
@@ -218,6 +220,79 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
             <span style={{ color: 'var(--emerald-bright)', fontWeight: 700 }}>
               50,0 L Langstrecken-Tank
             </span>
+          </div>
+
+          {/* Direct 50L Dashboard Needle Sync + Fill-Up Cost Estimator */}
+          <div
+            style={{
+              marginTop: '12px',
+              paddingTop: '11px',
+              borderTop: '1px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '7px',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '6px',
+                fontSize: '0.76rem',
+              }}
+            >
+              <span style={{ fontWeight: 660, color: 'var(--text-secondary)' }}>
+                Tanknadel-Direktabgleich (0–50 L):
+              </span>
+              <span className="tabular" style={{ color: 'var(--emerald-bright)', fontWeight: 700 }}>
+                Volltanken jetzt: ~{formatDeNumber(analytics.litersToFillUp, 1)} L (ca.{' '}
+                {formatDeNumber(analytics.estimatedFillUpCostEur, 2)} €)
+              </span>
+            </div>
+
+            <input
+              id="slider-tank-sync"
+              type="range"
+              min="0"
+              max={vehicle.tankCapacityLiters}
+              step="0.5"
+              className="range-slider"
+              aria-label="Aktuellen 50L Tankinhalt direkt abgleichen"
+              value={analytics.estimatedRemainingLiters}
+              onChange={(e) => onSyncTankLiters(parseFloat(e.target.value))}
+            />
+
+            <div className="segmented-scroll">
+              {[
+                { label: 'Res. (7 L)', val: 7 },
+                { label: '1/4 (12,5 L)', val: 12.5 },
+                { label: '1/2 (25 L)', val: 25 },
+                { label: '3/4 (37,5 L)', val: 37.5 },
+                { label: 'Voll (50 L)', val: 50 },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  className={`seg-btn ${
+                    Math.abs(analytics.estimatedRemainingLiters - preset.val) < 0.6 ? 'active' : ''
+                  }`}
+                  onClick={() => onSyncTankLiters(preset.val)}
+                >
+                  {preset.label}
+                </button>
+              ))}
+              {analytics.isManualSyncActive && (
+                <button
+                  type="button"
+                  className="seg-btn"
+                  onClick={() => onSyncTankLiters(null)}
+                >
+                  Auto-Berechnung
+                </button>
+              )}
+            </div>
           </div>
 
           {analytics.isReserveWarning && (

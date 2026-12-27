@@ -9,7 +9,11 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import type { FuelAnalytics } from '../utils/telemetry';
-import { exportTripsCsv, formatDeNumber } from '../utils/telemetry';
+import {
+  exportTripsCsv,
+  formatDeNumber,
+  shareOrDownloadFile,
+} from '../utils/telemetry';
 import type { TripCategory, TripRecord } from '../types';
 
 interface TripsScoreViewProps {
@@ -120,13 +124,8 @@ export const TripsScoreView: React.FC<TripsScoreViewProps> = ({
 
   const handleDownloadCsv = () => {
     const csv = exportTripsCsv(filteredTrips);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `fabia-iv-fahrtenbuch-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const filename = `fabia-iv-fahrtenbuch-${new Date().toISOString().slice(0, 10)}.csv`;
+    void shareOrDownloadFile(filename, csv, 'text/csv;charset=utf-8');
   };
 
   // Offline Vector Route Projection Helper

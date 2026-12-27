@@ -129,6 +129,12 @@ export interface ParkingSpot {
   photoDataUrl: string | null;
 }
 
+export interface SprintRecords {
+  zeroTo100Sec: number | null;
+  sixtyTo100Sec: number | null;
+  eightyTo120Sec: number | null;
+}
+
 export interface VehicleProfile {
   modelName: string;
   generationCode: string;
@@ -151,12 +157,18 @@ export interface VehicleProfile {
   roadsidePhone: string;
   emergencyContactName: string;
   emergencyContactPhone: string;
-  nonFuelCostPerKmEur: number; // wear, tires, insurance, depreciation estimate
+  nonFuelCostPerKmEur: number;
   defaultFuelPriceEur: number;
   baselineConsumptionL100: number;
   autoStopSeconds: number;
   crashThresholdG: number;
   autoStartOnAppLaunch?: boolean;
+  autoRecordAbove12Kmh?: boolean;
+  manualTankLiters?: number | null;
+  manualTankSyncOdometerKm?: number | null;
+  speedLimitToleranceKmh?: number;
+  speedLimitAudioEnabled?: boolean;
+  hasCompletedOnboarding?: boolean;
 }
 
 export interface AppDatabase {
@@ -168,4 +180,5 @@ export interface AppDatabase {
   maintenance: MaintenanceItem[];
   tires: TireSet[];
   parking: ParkingSpot | null;
+  bestSprints?: SprintRecords;
 }

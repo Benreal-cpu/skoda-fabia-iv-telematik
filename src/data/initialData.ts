@@ -77,6 +77,12 @@ export function createDemoDatabase(): AppDatabase {
       autoStopSeconds: 180,
       crashThresholdG: 3.5,
       autoStartOnAppLaunch: false,
+      autoRecordAbove12Kmh: true,
+      manualTankLiters: null,
+      manualTankSyncOdometerKm: null,
+      speedLimitToleranceKmh: 5,
+      speedLimitAudioEnabled: true,
+      hasCompletedOnboarding: false,
     },
     fuelEntries: [
       {

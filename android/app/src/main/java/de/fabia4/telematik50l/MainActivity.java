@@ -1,15 +1,13 @@
 package de.fabia4.telematik50l;
 
-import android.Manifest;
-import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.view.WindowManager;
-import androidx.core.app.ActivityCompat;
-import androidx.core.content.ContextCompat;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
-    private static final int LOCATION_PERMISSION_REQUEST_CODE = 5001;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -17,29 +15,21 @@ public class MainActivity extends BridgeActivity {
 
         // Keep Galaxy S24 Ultra AMOLED cockpit awake while mounted in car holder
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().getDecorView().setBackgroundColor(Color.parseColor("#05080C"));
 
         if (getBridge() != null && getBridge().getWebView() != null) {
-            getBridge().getWebView().getSettings().setGeolocationEnabled(true);
-        }
+            WebView webView = getBridge().getWebView();
+            webView.setBackgroundColor(Color.parseColor("#05080C"));
+            webView.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
 
-        requestLocationPermissionIfNeeded();
-    }
-
-    private void requestLocationPermissionIfNeeded() {
-        boolean fineGranted = ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED;
-
-        if (!fineGranted) {
-            ActivityCompat.requestPermissions(
-                this,
-                new String[] {
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                },
-                LOCATION_PERMISSION_REQUEST_CODE
-            );
+            WebSettings settings = webView.getSettings();
+            settings.setGeolocationEnabled(true);
+            // Prevent Samsung One UI system font-zoom from breaking precision cockpit gauges & grids
+            settings.setTextZoom(100);
+            settings.setUseWideViewPort(true);
+            settings.setLoadWithOverviewMode(true);
+            settings.setDomStorageEnabled(true);
+            settings.setMediaPlaybackRequiresUserGesture(false);
         }
     }
 }

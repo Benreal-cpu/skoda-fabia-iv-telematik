@@ -6,24 +6,23 @@
 
 ## Highlights & Funktionen
 
-1. **AMOLED Live-Cockpit & Windschutzscheiben-HUD**
-   - Echtes Tiefschwarz (`#040608`) für das S24 Ultra AMOLED-Display inkl. `Screen Wake Lock` & `FLAG_KEEP_SCREEN_ON`.
-   - Echte GPS-Geschwindigkeit inkl. Fabia-Tacho-Abgleich, Seehöhe, Steigung (%) und TSI-Schubabschaltungs-Erkennung.
-   - Horizontal spiegelbarer **HUD-Modus** für die Frontscheibe bei Nachtfahrten.
-   - **2D G-Kraft-Ball** (Beschleunigung, Bremsen, Kurvenkräfte in $g$) & **TSI-Kaltstart-/Warmfahr-Schutz**.
+1. **AMOLED Live-Cockpit, StVO-Tempolimit-Warner & Windschutzscheiben-HUD**
+   - Echtes Tiefschwarz (`#05080c`) mit nativer Galaxy-S24-Ultra-Systemleisten-Skalierung (`setTextZoom(100)`, `SystemBars`, `FLAG_KEEP_SCREEN_ON`).
+   - Immer aktives **Live-GPS** (Freifahrt-Tacho + **automatischer Aufzeichnungsstart ab 12 km/h**) inkl. Kompassrichtung, GPS-Genauigkeit, Seehöhe, Steigung (%) und TSI-Schubabschaltung.
+   - **StVO-Tempolimit-Warner** (30–130 km/h + rote Tachomarkierung & optionaler Hinweiston) sowie horizontal spiegelbarer **HUD-Modus** für die Frontscheibe.
+   - **3D-kalibrierbarer G-Kraft-Ball** (`0,00 g Nullen` für jeden Halterungswinkel), **TSI-Sprint- & Elastizitäts-Stoppuhr** (`0–100`, `60–100`, `80–120 km/h`) und **Warmfahr-Schutz**.
 2. **50-Liter-Tank-Manager & Spritspar-Coach**
-   - Virtuelle 50L-Tankanzeige inkl. 7-Liter-Reservezone, Restreichweite und Vergleich zum 40L-Serientank.
+   - Virtuelle 5-Kammer-50L-Tankanzeige inkl. **Tanknadel-Direktabgleich per Schieberegler** (0–50 L + geschätzte Volltankkosten), 7L-Reservezone und Vergleich zum 40L-Serientank.
    - Volltank- & Teiltank-Berechnung, Abweichung zum Škoda-Bordcomputer sowie Echtzeit-Sprit- & Vollkosten pro Fahrt.
 3. **Telematik-Score (0–100) & Digitales Fahrtenbuch**
-   - 5-Säulen-Bewertung (Bremsen, Beschleunigung, Kurven, Gleichmäßigkeit, Eco/Warmfahren) – 100 % privat auf dem Handy.
-   - **Offline-Vektor-Routenkarte & Gesamt-Heatmap** (farbcodiert nach Tempo, G-Kraft oder Eco) + Höhen-/Geschwindigkeitsprofil.
-   - Kategorien (*Arbeitsweg*, *Privat*, *Dienstlich*, *Urlaub*), Pendel-Vergleich, Abzeichen & **CSV-Export** für Excel/Steuer.
-4. **Fabia IV Wartung, 4-Rad-Reifen-Manager & Parkplatz-Merker**
-   - Countdown nach km & Datum (u. a. 3-Jahres-Erst-HU/TÜV + Bremsflüssigkeit, VW 508 00 `0W-20` Ölservice, Inspektion, Zündkerzen).
-   - Reifen-Laufleistungszähler je montiertem Radsatz, Profiltiefe & Luftdruck pro Rad (VL/VR/HL/HR) inkl. Teillast-/Volllast-Sollwerten.
-   - Automatischer GPS-Parkplatz-Merker bei Fahrtende inkl. S24-Ultra-Kamerafoto (z. B. Parkhaus-Säule) & Parkschein-Timer.
-5. **Crash-Watch & Offline-Rettungskarte**
-   - Aufprall-Erkennung mit Countdown, GPS-Koordinaten, 112-Direktwahl und eingebetteter **Škoda Fabia IV (PJ) Rettungskarte**.
+   - 5-Säulen-Bewertung mit radialem Score-Ring – 100 % privat auf dem Gerät.
+   - **Offline-Vektor-Routenkarte & Gesamt-Heatmap** + Höhen-/Geschwindigkeitsprofil und nativer **Android-Share-Export** (CSV & JSON-Backup).
+4. **Fabia IV Wartung, 4-Rad-Reifen-Manager & Parkplatz-Fußweg-Kompass**
+   - Countdown nach km & Datum (3-Jahres-Erst-HU/TÜV + Bremsflüssigkeit, VW 508 00 `0W-20` Ölservice, Inspektion, Zündkerzen).
+   - Reifen-Laufleistungszähler je Radsatz, Profiltiefe & Luftdruck pro Rad (VL/VR/HL/HR) inkl. Teillast-/Volllast-Sollwerten.
+   - Automatischer GPS-Parkplatz-Merker mit **Live-Luftlinien-Distanz, Kompasspeilung & 1-Tap-Fußweg-Navigation**, S24-Ultra-Kamerafoto & Parkschein-Timer.
+5. **Crash-Watch, Offline-Rettungskarte & Mein-Fabia-Schnellsetup**
+   - 10-Sekunden-Einrichtungsassistent für Motorisierung, Tachostand & aktuellen 50L-Tankstand sowie Aufprall-Erkennung inkl. **Škoda Fabia IV (PJ) Rettungskarte**.
 
 ---
 

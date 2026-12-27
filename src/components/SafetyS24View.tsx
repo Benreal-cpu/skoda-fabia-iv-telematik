@@ -11,6 +11,7 @@ import {
   PhoneCall,
 } from 'lucide-react';
 import type { AppDatabase, VehicleProfile } from '../types';
+import { shareOrDownloadFile } from '../utils/telemetry';
 
 interface SafetyS24ViewProps {
   db: AppDatabase;
@@ -19,6 +20,7 @@ interface SafetyS24ViewProps {
   onUpdateVehicle: (patch: Partial<VehicleProfile>) => void;
   onTriggerCrashSimulation: () => void;
   onTestAutostartRoutine: () => void;
+  onOpenQuickSetup: () => void;
   onImportDatabase: (imported: AppDatabase) => void;
   onResetCleanDatabase: () => void;
   onRestoreDemoDatabase: () => void;
@@ -111,6 +113,7 @@ export const SafetyS24View: React.FC<SafetyS24ViewProps> = ({
   onUpdateVehicle,
   onTriggerCrashSimulation,
   onTestAutostartRoutine,
+  onOpenQuickSetup,
   onImportDatabase,
   onResetCleanDatabase,
   onRestoreDemoDatabase,
@@ -131,13 +134,8 @@ export const SafetyS24View: React.FC<SafetyS24ViewProps> = ({
 
   const handleExportJsonBackup = () => {
     const json = JSON.stringify(db, null, 2);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `fabia-iv-50l-offline-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const filename = `fabia-iv-50l-offline-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    void shareOrDownloadFile(filename, json, 'application/json');
   };
 
   const handleImportJsonFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -218,37 +216,116 @@ export const SafetyS24View: React.FC<SafetyS24ViewProps> = ({
         <div
           style={{
             display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '10px',
-            padding: '11px 13px',
+            flexDirection: 'column',
+            gap: '8px',
             marginBottom: '12px',
-            borderRadius: 'var(--radius-md)',
-            background: 'var(--bg-surface-1)',
-            border: '1px solid var(--border-subtle)',
           }}
         >
-          <div>
-            <div style={{ fontWeight: 660, fontSize: '0.86rem' }}>
-              Beim Öffnen der App Fahrt sofort automatisch starten
-            </div>
-            <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
-              Empfohlen für die installierte Android-APK in Kombination mit Samsung Modi & Routinen
-            </div>
-          </div>
-          <button
-            id="btn-toggle-apk-autostart"
-            type="button"
-            className={`seg-btn ${db.vehicle.autoStartOnAppLaunch ? 'active' : ''}`}
-            onClick={() =>
-              onUpdateVehicle({
-                autoStartOnAppLaunch: !db.vehicle.autoStartOnAppLaunch,
-              })
-            }
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '10px',
+              padding: '10px 12px',
+              borderRadius: 'var(--radius-md)',
+              background: 'var(--bg-surface-1)',
+              border: '1px solid var(--border-subtle)',
+            }}
           >
-            {db.vehicle.autoStartOnAppLaunch ? 'Aktiv (Auto-Start EIN)' : 'Aus (Manuell / URL)'}
-          </button>
+            <div>
+              <div style={{ fontWeight: 660, fontSize: '0.85rem' }}>
+                Auto-Aufzeichnung ab 12 km/h GPS-Geschwindigkeit
+              </div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                Startet die Fahrt automatisch beim Losfahren – ohne Antippen!
+              </div>
+            </div>
+            <button
+              id="btn-toggle-auto12kmh"
+              type="button"
+              className={`seg-btn ${db.vehicle.autoRecordAbove12Kmh !== false ? 'active' : ''}`}
+              onClick={() =>
+                onUpdateVehicle({
+                  autoRecordAbove12Kmh: db.vehicle.autoRecordAbove12Kmh === false,
+                })
+              }
+            >
+              {db.vehicle.autoRecordAbove12Kmh !== false ? 'Aktiv (ab 12 km/h)' : 'Aus'}
+            </button>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '10px',
+              padding: '10px 12px',
+              borderRadius: 'var(--radius-md)',
+              background: 'var(--bg-surface-1)',
+              border: '1px solid var(--border-subtle)',
+            }}
+          >
+            <div>
+              <div style={{ fontWeight: 660, fontSize: '0.85rem' }}>
+                Beim App-Start sofort aufzeichnen (Samsung Routine)
+              </div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                Startet sofort beim Öffnen der APK durch Android Auto
+              </div>
+            </div>
+            <button
+              id="btn-toggle-apk-autostart"
+              type="button"
+              className={`seg-btn ${db.vehicle.autoStartOnAppLaunch ? 'active' : ''}`}
+              onClick={() =>
+                onUpdateVehicle({
+                  autoStartOnAppLaunch: !db.vehicle.autoStartOnAppLaunch,
+                })
+              }
+            >
+              {db.vehicle.autoStartOnAppLaunch ? 'Aktiv (Sofort EIN)' : 'Aus'}
+            </button>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '10px',
+              padding: '10px 12px',
+              borderRadius: 'var(--radius-md)',
+              background: 'var(--bg-surface-1)',
+              border: '1px solid var(--border-subtle)',
+            }}
+          >
+            <div>
+              <div style={{ fontWeight: 660, fontSize: '0.85rem' }}>
+                Dezenter Warnton bei Tempolimit-Überschreitung
+              </div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                Kurzes akustisches Signal ab eingestellter Toleranz (+
+                {db.vehicle.speedLimitToleranceKmh ?? 5} km/h)
+              </div>
+            </div>
+            <button
+              id="btn-toggle-speed-audio"
+              type="button"
+              className={`seg-btn ${db.vehicle.speedLimitAudioEnabled !== false ? 'active' : ''}`}
+              onClick={() =>
+                onUpdateVehicle({
+                  speedLimitAudioEnabled: db.vehicle.speedLimitAudioEnabled === false,
+                })
+              }
+            >
+              {db.vehicle.speedLimitAudioEnabled !== false ? 'Ton EIN' : 'Stumm'}
+            </button>
+          </div>
         </div>
 
         <div
@@ -263,7 +340,7 @@ export const SafetyS24View: React.FC<SafetyS24ViewProps> = ({
             aria-label="Auto-Start URL"
             readOnly
             className="input mono"
-            style={{ flex: '1 1 240px', fontSize: '0.8rem' }}
+            style={{ flex: '1 1 220px', fontSize: '0.78rem' }}
             value={autostartUrl}
           />
           <button
@@ -282,7 +359,15 @@ export const SafetyS24View: React.FC<SafetyS24ViewProps> = ({
             onClick={onTestAutostartRoutine}
           >
             <Play size={15} />
-            ?autostart=1 jetzt testen
+            Auto-Start testen
+          </button>
+          <button
+            id="btn-open-quick-setup"
+            type="button"
+            className="btn btn-sm"
+            onClick={onOpenQuickSetup}
+          >
+            Mein-Fabia-Assistent
           </button>
           {canInstallPwa && (
             <button
@@ -298,7 +383,7 @@ export const SafetyS24View: React.FC<SafetyS24ViewProps> = ({
 
         <div className="form-grid" style={{ marginTop: '14px' }}>
           <div className="field">
-            <label htmlFor="cfg-autostop">Auto-Stopp nach Stillstand (Sekunden)</label>
+            <label htmlFor="cfg-autostop">Auto-Stopp nach Stillstand (Sek.)</label>
             <input
               id="cfg-autostop"
               className="input tabular"
@@ -315,7 +400,24 @@ export const SafetyS24View: React.FC<SafetyS24ViewProps> = ({
             />
           </div>
           <div className="field">
-            <label htmlFor="cfg-nonfuel">Vollkosten-Zuschlag Verschleiß/Vers. (€/km)</label>
+            <label htmlFor="cfg-limit-tol">Tempolimit-Toleranz (km/h)</label>
+            <input
+              id="cfg-limit-tol"
+              className="input tabular"
+              type="number"
+              min="0"
+              max="25"
+              step="1"
+              value={db.vehicle.speedLimitToleranceKmh ?? 5}
+              onChange={(e) =>
+                onUpdateVehicle({
+                  speedLimitToleranceKmh: Math.max(0, parseInt(e.target.value, 10) || 0),
+                })
+              }
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="cfg-nonfuel">Vollkosten-Zuschlag (€/km)</label>
             <input
               id="cfg-nonfuel"
               className="input tabular"

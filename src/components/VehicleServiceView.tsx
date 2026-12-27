@@ -8,6 +8,7 @@ import {
   Clock,
   FileText,
   RefreshCw,
+  Navigation,
 } from 'lucide-react';
 import fabiaHeroImg from '../assets/fabia-hero.jpg?inline';
 import type {
@@ -16,13 +17,19 @@ import type {
   TireSet,
   VehicleProfile,
 } from '../types';
-import { formatDeNumber } from '../utils/telemetry';
+import {
+  computeBearingDeg,
+  formatCompassDirection,
+  formatDeNumber,
+  haversineKm,
+} from '../utils/telemetry';
 
 interface VehicleServiceViewProps {
   vehicle: VehicleProfile;
   maintenance: MaintenanceItem[];
   tires: TireSet[];
   parking: ParkingSpot | null;
+  currentCoords: { lat: number; lng: number } | null;
   onUpdateVehicle: (patch: Partial<VehicleProfile>) => void;
   onMarkMaintenanceDone: (id: string) => void;
   onSwapTireSet: (idToMount: string) => void;
@@ -41,6 +48,7 @@ export const VehicleServiceView: React.FC<VehicleServiceViewProps> = ({
   maintenance,
   tires,
   parking,
+  currentCoords,
   onUpdateVehicle,
   onMarkMaintenanceDone,
   onSwapTireSet,
@@ -147,12 +155,60 @@ export const VehicleServiceView: React.FC<VehicleServiceViewProps> = ({
                     timeStyle: 'short',
                   })}
                 </span>
-                <div style={{ fontWeight: 680, fontSize: '0.94rem', marginTop: '2px' }}>
+                <div style={{ fontWeight: 680, fontSize: '0.92rem', marginTop: '2px' }}>
                   {parking.addressHint}
                 </div>
-                <div className="mono" style={{ fontSize: '0.78rem', color: 'var(--emerald-bright)' }}>
+                <div className="mono" style={{ fontSize: '0.77rem', color: 'var(--emerald-bright)' }}>
                   GPS: {parking.lat.toFixed(5)}, {parking.lng.toFixed(5)}
                 </div>
+
+                {currentCoords && (
+                  <div
+                    style={{
+                      marginTop: '6px',
+                      paddingTop: '6px',
+                      borderTop: '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                    }}
+                  >
+                    {(() => {
+                      const distKm = haversineKm(
+                        currentCoords.lat,
+                        currentCoords.lng,
+                        parking.lat,
+                        parking.lng
+                      );
+                      const bearing = computeBearingDeg(
+                        currentCoords.lat,
+                        currentCoords.lng,
+                        parking.lat,
+                        parking.lng
+                      );
+                      const distText =
+                        distKm < 1
+                          ? `${Math.round(distKm * 1000)} m Luftlinie`
+                          : `${formatDeNumber(distKm, 2)} km entfernt`;
+                      return (
+                        <span style={{ fontSize: '0.78rem', fontWeight: 670, color: 'var(--sky)' }}>
+                          Fußweg: {distText} ({formatCompassDirection(bearing)})
+                        </span>
+                      );
+                    })()}
+                    <a
+                      id="btn-navigate-parked-car"
+                      href={`geo:${parking.lat},${parking.lng}?q=${parking.lat},${parking.lng}(Mein%20Skoda%20Fabia)`}
+                      className="btn btn-sm"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <Navigation size={13} />
+                      Zu Fuß zum Auto
+                    </a>
+                  </div>
+                )}
               </div>
 
               <div className="field">

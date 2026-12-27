@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Play,
   Square,
@@ -8,28 +8,33 @@ import {
   Fuel,
   Flame,
   AlertTriangle,
-  Gauge,
-  Compass,
+  Crosshair,
+  Timer,
+  SlidersHorizontal,
   Radio,
+  RotateCcw,
 } from 'lucide-react';
 import type { FuelAnalytics } from '../utils/telemetry';
-import { formatDeNumber } from '../utils/telemetry';
-import type { TripCategory, VehicleProfile } from '../types';
+import { formatCompassDirection, formatDeNumber } from '../utils/telemetry';
+import type { SprintRecords, TripCategory, VehicleProfile } from '../types';
 
 export type SensorSourceMode = 'gps' | 'simulation';
-export type SimProfile = 'cruise' | 'autobahn' | 'brake' | 'corner' | 'stopped';
+export type SimProfile = 'cruise' | 'autobahn' | 'brake' | 'corner' | 'sprint' | 'stopped';
 
 export interface LiveTelemetryState {
   isRecording: boolean;
   sourceMode: SensorSourceMode;
   autoStartedByRoutine: boolean;
   wakeLockActive: boolean;
+  gpsAccuracyM: number | null;
+  headingDeg: number | null;
   gpsStatusText: string;
   speedKmh: number;
   altitudeM: number;
   gradePercent: number;
   gLong: number;
   gLat: number;
+  isMountCalibrated: boolean;
   peakBrakeG: number;
   peakAccelG: number;
   peakCornerG: number;
@@ -45,16 +50,22 @@ export interface LiveTelemetryState {
   autoStopCountdownSec: number | null;
   category: TripCategory;
   markerCount: number;
+  speedLimitKmh: number | null;
+  currentSprints: SprintRecords;
 }
 
 interface CockpitViewProps {
   live: LiveTelemetryState;
   vehicle: VehicleProfile;
   fuelAnalytics: FuelAnalytics;
+  bestSprints: SprintRecords;
   onStartTrip: (mode?: SensorSourceMode) => void;
   onStopTrip: () => void;
   onSwitchSourceMode: (mode: SensorSourceMode) => void;
   onSetCategory: (cat: TripCategory) => void;
+  onSetSpeedLimit: (limit: number | null) => void;
+  onCalibrateMount: () => void;
+  onResetSprints: () => void;
   onTriggerSimManeuver: (profile: SimProfile) => void;
   onAddManualMarker: (label: string) => void;
   onQuickSaveParking: () => void;
@@ -63,14 +74,20 @@ interface CockpitViewProps {
   onTriggerCrashTest: () => void;
 }
 
+const STVO_LIMITS: Array<number | null> = [30, 50, 70, 80, 100, 120, 130, null];
+
 export const CockpitView: React.FC<CockpitViewProps> = ({
   live,
   vehicle,
   fuelAnalytics,
+  bestSprints,
   onStartTrip,
   onStopTrip,
   onSwitchSourceMode,
   onSetCategory,
+  onSetSpeedLimit,
+  onCalibrateMount,
+  onResetSprints,
   onTriggerSimManeuver,
   onAddManualMarker,
   onQuickSaveParking,
@@ -80,10 +97,21 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
 }) => {
   const [hudOpen, setHudOpen] = useState(false);
   const [hudMirrored, setHudMirrored] = useState(true);
+  const [limitPickerOpen, setLimitPickerOpen] = useState(false);
+  const [toolsExpanded, setToolsExpanded] = useState(false);
 
-  // Fabia IV analog/digital cluster typically shows ~4% + 1 km/h above true GPS speed
+  // Lock body scroll when full-screen HUD is open
+  useEffect(() => {
+    if (!hudOpen) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [hudOpen]);
+
   const fabiaClusterSpeed =
-    live.speedKmh < 3 ? 0 : Math.round(live.speedKmh * 1.035 + 1.4);
+    live.speedKmh < 2.5 ? 0 : Math.round(live.speedKmh * 1.035 + 1.3);
 
   const liveRemainingLiters = Math.max(
     0,
@@ -97,6 +125,12 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
     Math.max(0, (liveRemainingLiters / vehicle.tankCapacityLiters) * 100)
   );
 
+  const tolerance = vehicle.speedLimitToleranceKmh ?? 5;
+  const isOverSpeedLimit =
+    live.speedLimitKmh !== null && live.speedKmh > live.speedLimitKmh + tolerance;
+  const overLimitDelta =
+    live.speedLimitKmh !== null ? Math.round(live.speedKmh - live.speedLimitKmh) : 0;
+
   const formatDuration = (sec: number) => {
     const mins = Math.floor(sec / 60);
     const rem = sec % 60;
@@ -107,12 +141,12 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
     return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
   };
 
-  // Virtual Cockpit Chrono-Speedometer Geometry (Symmetrical 244.8° sweep around 12 o'clock = 100 km/h)
+  // Symmetrical Virtual Cockpit Chrono-Speedometer Geometry (0..200 km/h)
   const maxGaugeSpeed = 200;
   const speedRatio = Math.min(1, Math.max(0, live.speedKmh / maxGaugeSpeed));
   const cx = 125;
-  const cy = 122;
-  const arcRadius = 86;
+  const cy = 118;
+  const arcRadius = 85;
   const startDeg = 147.6;
   const sweepDeg = 244.8;
   const arcCircumference = 2 * Math.PI * arcRadius;
@@ -123,21 +157,29 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
   const tipX = cx + arcRadius * Math.cos(activeAngleRad);
   const tipY = cy + arcRadius * Math.sin(activeAngleRad);
 
-  const isHighAutobahn = live.speedKmh > 135;
+  const limitAngleRad =
+    live.speedLimitKmh !== null
+      ? ((startDeg + Math.min(1, live.speedLimitKmh / maxGaugeSpeed) * sweepDeg) * Math.PI) / 180
+      : null;
+
   const isCoastingCutOff = live.speedKmh > 18 && live.gLong < -0.08;
-  const driveStateLabel =
-    live.speedKmh < 2
-      ? 'BEREIT · STOPP'
+  const driveStateLabel = isOverSpeedLimit
+    ? `+${overLimitDelta} KM/H TEMPOLIMIT`
+    : live.speedKmh < 2
+      ? live.isRecording
+        ? 'AUFZEICHNUNG · STOPP'
+        : 'FREIFAHRT · BEREIT'
       : isCoastingCutOff
         ? 'ECO · 0,0 L SCHUB'
-        : isHighAutobahn
+        : live.speedKmh > 132
           ? 'AUTOBAHN DYNAMIK'
           : 'TSI EFFIZIENZ';
 
-  // G-Force radar dot position (max scale 0.7g = 56px radius)
+  // 2D G-Force radar dot position (max scale 0.7g = 44px radius in compact 116px dial)
   const maxGScale = 0.7;
-  const dotX = Math.max(-56, Math.min(56, (live.gLat / maxGScale) * 56));
-  const dotY = Math.max(-56, Math.min(56, (-live.gLong / maxGScale) * 56));
+  const gRadiusPx = 44;
+  const dotX = Math.max(-gRadiusPx, Math.min(gRadiusPx, (live.gLat / maxGScale) * gRadiusPx));
+  const dotY = Math.max(-gRadiusPx, Math.min(gRadiusPx, (-live.gLong / maxGScale) * gRadiusPx));
   const totalG = Math.hypot(live.gLong, live.gLat);
 
   return (
@@ -157,7 +199,7 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              gap: '12px',
+              gap: '10px',
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -165,20 +207,20 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
               id="btn-hud-toggle-mirror"
               type="button"
               className="btn btn-sm"
-              style={{ background: '#0c1410', color: '#19f08c', borderColor: '#1f4d36' }}
+              style={{ background: '#0b1510', color: '#20f593', borderColor: '#1f4d36' }}
               onClick={() => setHudMirrored((m) => !m)}
             >
-              <FlipHorizontal2 size={16} />
-              {hudMirrored ? 'Gespiegelt (Frontscheibe)' : 'Normalansicht'}
+              <FlipHorizontal2 size={15} />
+              {hudMirrored ? 'Gespiegelt (Scheibe)' : 'Normalansicht'}
             </button>
             <button
               id="btn-hud-close"
               type="button"
               className="btn btn-sm"
-              style={{ background: '#141414', color: '#d5e2dc' }}
+              style={{ background: '#161616', color: '#e2ece7' }}
               onClick={() => setHudOpen(false)}
             >
-              HUD beenden
+              Schließen
             </button>
           </div>
 
@@ -189,28 +231,43 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
-              gap: '14px',
+              gap: '12px',
             }}
           >
-            <div className="hud-speed">{Math.round(live.speedKmh)}</div>
+            {live.speedLimitKmh !== null && (
+              <div
+                className={`speed-sign ${isOverSpeedLimit ? 'speed-sign-alert' : ''}`}
+                style={{ width: '58px', height: '58px', fontSize: '1.25rem' }}
+              >
+                {live.speedLimitKmh}
+              </div>
+            )}
+            <div
+              className="hud-speed"
+              style={{ color: isOverSpeedLimit ? '#ff4d4f' : '#20f593' }}
+            >
+              {Math.round(live.speedKmh)}
+            </div>
             <div
               style={{
-                fontSize: '1.35rem',
-                fontWeight: 700,
-                letterSpacing: '0.12em',
-                color: '#8af7c4',
+                fontSize: '1.15rem',
+                fontWeight: 750,
+                letterSpacing: '0.14em',
+                color: isOverSpeedLimit ? '#fca5a5' : '#8af7c4',
               }}
             >
-              KM/H · GPS
+              {isOverSpeedLimit ? `TEMPOLIMIT +${overLimitDelta} KM/H` : 'KM/H · GPS'}
             </div>
             <div
               style={{
                 display: 'flex',
-                gap: '28px',
-                fontSize: '1.3rem',
+                flexWrap: 'wrap',
+                justifyContent: 'center',
+                gap: '20px',
+                fontSize: '1.15rem',
                 fontWeight: 700,
                 color: '#e5fff2',
-                marginTop: '12px',
+                marginTop: '6px',
               }}
               className="tabular"
             >
@@ -220,37 +277,28 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
             </div>
           </div>
 
-          <div
-            style={{
-              textAlign: 'center',
-              fontSize: '0.8rem',
-              color: '#5a7a6b',
-            }}
-          >
-            S24 Ultra aufs Armaturenbrett legen · Tippen zum Schließen
+          <div style={{ textAlign: 'center', fontSize: '0.76rem', color: '#5c7c6d' }}>
+            S24 Ultra aufs Armaturenbrett legen · Tippen zum Beenden
           </div>
         </div>
       )}
 
-      {/* Auto-Start Routine Banner */}
+      {/* Auto-Start Routine Active Notice */}
       {live.autoStartedByRoutine && live.isRecording && (
         <div
           className="panel"
           style={{
-            padding: '12px 16px',
-            borderColor: 'hsla(154, 82%, 44%, 0.4)',
+            padding: '10px 14px',
+            borderColor: 'rgba(20, 201, 123, 0.4)',
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '12px',
+            gap: '9px',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <Radio size={18} color="var(--emerald)" />
-            <span style={{ fontSize: '0.84rem', fontWeight: 620 }}>
-              Android-Auto-Kabelstart (<code>?autostart=1</code>) aktiv – Aufzeichnung & Wake-Lock laufen.
-            </span>
-          </div>
+          <Radio size={16} color="var(--emerald-bright)" />
+          <span style={{ fontSize: '0.8rem', fontWeight: 630 }}>
+            Auto-Start aktiv – Fahrt & Parkplatz werden automatisch erfasst.
+          </span>
         </div>
       )}
 
@@ -259,21 +307,20 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
         <div
           className="panel"
           style={{
-            padding: '13px 16px',
-            borderColor: 'hsla(37, 92%, 55%, 0.5)',
-            background: 'hsla(37, 92%, 12%, 0.45)',
+            padding: '11px 14px',
+            borderColor: 'rgba(245, 158, 11, 0.5)',
+            background: 'rgba(120, 53, 15, 0.35)',
             display: 'flex',
             flexWrap: 'wrap',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: '10px',
+            gap: '8px',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <AlertTriangle size={18} color="var(--amber)" />
-            <span style={{ fontSize: '0.85rem', fontWeight: 640, color: 'var(--amber)' }}>
-              Stillstand erkannt: Fahrtende & Parkplatz-Speicherung in{' '}
-              <strong className="tabular">{live.autoStopCountdownSec} s</strong>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <AlertTriangle size={16} color="var(--amber)" />
+            <span style={{ fontSize: '0.81rem', fontWeight: 650, color: 'var(--amber)' }}>
+              Park-Stillstand: Speichern in <strong className="tabular">{live.autoStopCountdownSec} s</strong>
             </span>
           </div>
           <button
@@ -282,115 +329,150 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
             className="btn btn-sm btn-amber"
             onClick={onCancelAutoStop}
           >
-            Weiterfahren (Ampel/Stau)
+            Weiterfahren
           </button>
         </div>
       )}
 
-      {/* Mode & Category Control Strip */}
-      <section className="panel" style={{ padding: '14px 16px' }}>
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '10px',
-          }}
-        >
-          <div className="segmented" role="group" aria-label="Sensorquelle">
-            <button
-              id="btn-mode-gps"
-              type="button"
-              className={`seg-btn ${live.sourceMode === 'gps' ? 'active' : ''}`}
-              onClick={() => onSwitchSourceMode('gps')}
-            >
-              S24 Ultra GPS & Sensoren
-            </button>
-            <button
-              id="btn-mode-sim"
-              type="button"
-              className={`seg-btn ${live.sourceMode === 'simulation' ? 'active' : ''}`}
-              onClick={() => onSwitchSourceMode('simulation')}
-            >
-              Fahrt-Simulator (Live-Test)
-            </button>
-          </div>
-
-          <div className="segmented" role="group" aria-label="Fahrtkategorie">
-            {(['Arbeitsweg', 'Privat', 'Dienstlich', 'Urlaub'] as TripCategory[]).map((cat) => (
-              <button
-                key={cat}
-                id={`btn-cockpit-cat-${cat.toLowerCase()}`}
-                type="button"
-                className={`seg-btn ${live.category === cat ? 'active' : ''}`}
-                onClick={() => onSetCategory(cat)}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Main AMOLED Cockpit Grid */}
+      {/* Main Responsive Cockpit Grid (1 Col Portrait, 2 Col Landscape/Tablet) */}
       <div className="cockpit-grid">
-        {/* Left: GPS Speedometer & Primary Driving Readouts */}
+        {/* LEFT / PRIMARY: Speedometer Binnacle + Core Readouts */}
         <section className="panel-oled" aria-label="GPS Tacho und Primärinstrumente">
+          {/* Top Instrument Header: StVO Speed Limit Sign + Compass/GPS Pill */}
           <div
             style={{
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              marginBottom: '4px',
+              gap: '8px',
+              marginBottom: '2px',
             }}
           >
-            <span className="eyebrow">{live.gpsStatusText}</span>
-            <span
-              className={`chip ${live.wakeLockActive ? 'chip-emerald' : ''}`}
-              title="Hält das S24 Ultra Display in der Halterung wach"
-            >
-              {live.wakeLockActive ? 'Wake Lock aktiv' : 'Standby'}
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <button
+                id="btn-speed-limit-sign"
+                type="button"
+                className={`speed-sign ${
+                  live.speedLimitKmh === null ? 'speed-sign-unlimited' : ''
+                } ${isOverSpeedLimit ? 'speed-sign-alert' : ''}`}
+                onClick={() => setLimitPickerOpen((o) => !o)}
+                title="StVO-Tempolimit-Warner wählen"
+              >
+                {live.speedLimitKmh ?? '∞'}
+              </button>
+              <div style={{ minWidth: 0 }}>
+                <span className="eyebrow">Tempolimit</span>
+                <span
+                  style={{
+                    fontSize: '0.73rem',
+                    fontWeight: 650,
+                    color: isOverSpeedLimit ? 'var(--crimson)' : 'var(--text-secondary)',
+                  }}
+                >
+                  {live.speedLimitKmh ? `Max ${live.speedLimitKmh} km/h` : ' Richtgeschw.'}
+                </span>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
+              <span
+                className={`chip ${
+                  live.sourceMode === 'simulation'
+                    ? 'chip-amber'
+                    : live.gpsAccuracyM !== null
+                      ? 'chip-emerald'
+                      : ''
+                }`}
+              >
+                {live.sourceMode === 'simulation'
+                  ? 'SIMULATOR'
+                  : live.gpsAccuracyM !== null
+                    ? `GPS ±${Math.round(live.gpsAccuracyM)} m`
+                    : 'GPS Suche…'}
+              </span>
+              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }} className="tabular">
+                {formatCompassDirection(live.headingDeg)} · {Math.round(live.altitudeM)} m
+              </span>
+            </div>
           </div>
 
+          {/* Inline StVO Speed-Limit Quick Selector */}
+          {limitPickerOpen && (
+            <div
+              className="segmented-scroll"
+              style={{
+                margin: '8px 0 4px',
+                padding: '7px 8px',
+                background: 'rgba(5, 8, 12, 0.85)',
+                borderRadius: '12px',
+                border: '1px solid var(--border-subtle)',
+              }}
+            >
+              {STVO_LIMITS.map((lim) => (
+                <button
+                  key={lim ?? 'free'}
+                  type="button"
+                  className={`seg-btn ${live.speedLimitKmh === lim ? 'active' : ''}`}
+                  onClick={() => {
+                    onSetSpeedLimit(lim);
+                    setLimitPickerOpen(false);
+                  }}
+                >
+                  {lim ? `${lim} km/h` : 'Frei (∞)'}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Precision Škoda Chrono-Speedometer */}
           <div className="speedo-stage">
             <svg
-              viewBox="0 0 250 198"
-              style={{ width: '100%', maxWidth: '304px', overflow: 'visible' }}
+              viewBox="0 0 250 188"
+              style={{ width: '100%', maxWidth: '258px', display: 'block' }}
               aria-hidden="true"
             >
               <defs>
                 <linearGradient id="skodaSpeedGrad" x1="0%" y1="100%" x2="100%" y2="0%">
                   <stop offset="0%" stopColor="#0ec271" />
                   <stop offset="60%" stopColor="#2cf29c" />
-                  <stop offset="100%" stopColor={isHighAutobahn ? '#f59e0b' : '#7bfad0'} />
+                  <stop
+                    offset="100%"
+                    stopColor={
+                      isOverSpeedLimit ? '#ef4444' : live.speedKmh > 132 ? '#f59e0b' : '#7bfad0'
+                    }
+                  />
                 </linearGradient>
                 <radialGradient id="dialInnerGlow" cx="50%" cy="52%" r="50%">
-                  <stop offset="0%" stopColor="hsla(158, 84%, 46%, 0.12)" />
-                  <stop offset="100%" stopColor="hsla(212, 38%, 3%, 0)" />
+                  <stop
+                    offset="0%"
+                    stopColor={
+                      isOverSpeedLimit
+                        ? 'rgba(239, 68, 68, 0.16)'
+                        : 'rgba(20, 201, 123, 0.12)'
+                    }
+                  />
+                  <stop offset="100%" stopColor="rgba(5, 8, 12, 0)" />
                 </radialGradient>
               </defs>
 
-              {/* Subtle Inner Instrument Depth */}
-              <circle cx={cx} cy={cy} r="72" fill="url(#dialInnerGlow)" />
+              <circle cx={cx} cy={cy} r="70" fill="url(#dialInnerGlow)" />
 
-              {/* Outer Machined Scale Ticks (0..200 km/h every 10 km/h) */}
+              {/* Scale Ticks 0..200 km/h */}
               {Array.from({ length: 21 }, (_, idx) => {
                 const spd = idx * 10;
                 const isMajor = spd % 20 === 0;
                 const isLabel = spd % 40 === 0;
                 const deg = startDeg + (spd / maxGaugeSpeed) * sweepDeg;
                 const rad = (deg * Math.PI) / 180;
-                const rInner = isMajor ? 97 : 100;
-                const rOuter = 104.5;
+                const rInner = isMajor ? 95.5 : 98.5;
+                const rOuter = 103;
                 const x1 = cx + rInner * Math.cos(rad);
                 const y1 = cy + rInner * Math.sin(rad);
                 const x2 = cx + rOuter * Math.cos(rad);
                 const y2 = cy + rOuter * Math.sin(rad);
-                const lx = cx + 116 * Math.cos(rad);
-                const ly = cy + 116 * Math.sin(rad) + 3.5;
-                const passed = live.speedKmh >= spd && live.speedKmh > 0;
+                const lx = cx + 114.5 * Math.cos(rad);
+                const ly = cy + 114.5 * Math.sin(rad) + 3.2;
+                const passed = live.speedKmh >= spd && live.speedKmh > 0.5;
 
                 return (
                   <g key={spd}>
@@ -401,10 +483,12 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
                       y2={y2}
                       stroke={
                         passed
-                          ? 'var(--emerald-bright)'
+                          ? isOverSpeedLimit && live.speedLimitKmh && spd > live.speedLimitKmh
+                            ? 'var(--crimson)'
+                            : 'var(--emerald-bright)'
                           : isMajor
-                            ? 'hsla(206, 26%, 82%, 0.42)'
-                            : 'hsla(206, 20%, 70%, 0.18)'
+                            ? 'rgba(200, 216, 232, 0.4)'
+                            : 'rgba(200, 216, 232, 0.16)'
                       }
                       strokeWidth={isMajor ? '2' : '1.2'}
                       strokeLinecap="round"
@@ -432,143 +516,162 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
                 cy={cy}
                 r={arcRadius}
                 fill="none"
-                stroke="hsl(212, 24%, 12%)"
-                strokeWidth="11.5"
+                stroke="#141e2b"
+                strokeWidth="11"
                 strokeLinecap="round"
                 strokeDasharray={`${totalArcLen} ${arcCircumference}`}
                 transform={`rotate(${startDeg} ${cx} ${cy})`}
               />
 
-              {/* Active Gradient Speed Arc */}
+              {/* Active Speed Arc */}
               <circle
                 cx={cx}
                 cy={cy}
                 r={arcRadius}
                 fill="none"
                 stroke="url(#skodaSpeedGrad)"
-                strokeWidth="11.5"
+                strokeWidth="11"
                 strokeLinecap="round"
                 strokeDasharray={`${activeArcLen} ${arcCircumference}`}
                 transform={`rotate(${startDeg} ${cx} ${cy})`}
                 style={{ transition: 'stroke-dasharray 180ms linear' }}
               />
 
-              {/* Glowing Indicator Tip Dot */}
+              {/* Red Speed-Limit Marker Notch on Dial */}
+              {limitAngleRad !== null && (
+                <line
+                  x1={cx + (arcRadius - 8) * Math.cos(limitAngleRad)}
+                  y1={cy + (arcRadius - 8) * Math.sin(limitAngleRad)}
+                  x2={cx + (arcRadius + 8) * Math.cos(limitAngleRad)}
+                  y2={cy + (arcRadius + 8) * Math.sin(limitAngleRad)}
+                  stroke="#ef4444"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                />
+              )}
+
+              {/* Indicator Tip Dot */}
               <circle
                 cx={tipX}
                 cy={tipY}
-                r="6.2"
-                fill="#eafff5"
-                stroke={isHighAutobahn ? 'var(--amber)' : 'var(--emerald)'}
-                strokeWidth="2.5"
+                r="5.8"
+                fill="#f0fdf4"
+                stroke={isOverSpeedLimit ? 'var(--crimson)' : 'var(--emerald)'}
+                strokeWidth="2.4"
               />
 
-              {/* Digital Center Readout */}
+              {/* Digital Speed Readout */}
               <text
                 x={cx}
                 y={cy + 2}
                 textAnchor="middle"
-                fill="var(--text-primary)"
-                fontSize="58"
-                fontWeight="800"
-                letterSpacing="-2.4"
+                fill={isOverSpeedLimit ? '#fca5a5' : 'var(--text-primary)'}
+                fontSize="56"
+                fontWeight="820"
+                letterSpacing="-2.2"
                 style={{ fontVariantNumeric: 'tabular-nums' }}
               >
                 {Math.round(live.speedKmh)}
               </text>
               <text
                 x={cx}
-                y={cy + 23}
+                y={cy + 21}
                 textAnchor="middle"
-                fill="var(--emerald-bright)"
-                fontSize="11"
-                fontWeight="750"
-                letterSpacing="1.8"
+                fill={isOverSpeedLimit ? 'var(--crimson)' : 'var(--emerald-bright)'}
+                fontSize="10.5"
+                fontWeight="760"
+                letterSpacing="1.6"
               >
                 KM/H · GPS
               </text>
 
-              {/* Drive Mode Pill inside Dial */}
+              {/* Drive State Pill */}
               <rect
-                x={cx - 58}
-                y={cy + 34}
-                width="116"
-                height="19"
-                rx="9.5"
-                fill="hsla(212, 28%, 9%, 0.92)"
-                stroke="hsla(206, 26%, 86%, 0.14)"
+                x={cx - 62}
+                y={cy + 31}
+                width="124"
+                height="18"
+                rx="9"
+                fill={isOverSpeedLimit ? 'rgba(127, 29, 29, 0.7)' : 'rgba(13, 20, 29, 0.92)'}
+                stroke={
+                  isOverSpeedLimit ? 'rgba(239, 68, 68, 0.5)' : 'rgba(196, 214, 232, 0.15)'
+                }
               />
               <text
                 x={cx}
-                y={cy + 46.8}
+                y={cy + 43.2}
                 textAnchor="middle"
-                fill={isCoastingCutOff ? 'var(--emerald-bright)' : 'var(--text-secondary)'}
-                fontSize="8.8"
-                fontWeight="740"
-                letterSpacing="0.8"
+                fill={
+                  isOverSpeedLimit
+                    ? '#fecaca'
+                    : isCoastingCutOff
+                      ? 'var(--emerald-bright)'
+                      : 'var(--text-secondary)'
+                }
+                fontSize="8.4"
+                fontWeight="750"
+                letterSpacing="0.65"
               >
                 {driveStateLabel}
               </text>
 
               <text
                 x={cx}
-                y={cy + 69}
+                y={cy + 63}
                 textAnchor="middle"
                 fill="var(--text-muted)"
-                fontSize="10.5"
+                fontSize="10"
                 fontWeight="540"
               >
-                Fabia-Kombiinstrument ca. {fabiaClusterSpeed} km/h
+                Fabia-Tacho ca. {fabiaClusterSpeed} km/h · Steigung{' '}
+                {live.gradePercent > 0 ? '+' : ''}
+                {formatDeNumber(live.gradePercent, 1)}%
               </text>
             </svg>
           </div>
 
-          <div className="metrics-row" style={{ marginTop: '8px' }}>
+          {/* 4 Compact Primary Driving Readouts */}
+          <div className="metrics-row" style={{ marginTop: '4px' }}>
             <div className="metric-box">
-              <span className="eyebrow">Momentanverbrauch</span>
+              <span className="eyebrow">Verbrauch</span>
               <div className="metric-value">
-                {live.speedKmh > 18 && live.gLong < -0.08
-                  ? '0,0'
-                  : formatDeNumber(live.instantL100, 1)}
-                <span className="metric-unit">
-                  {live.speedKmh < 2 ? 'L/h Stopp' : 'L/100 km'}
-                </span>
+                {isCoastingCutOff ? '0,0' : formatDeNumber(live.instantL100, 1)}
+                <span className="metric-unit">{live.speedKmh < 2 ? 'Stopp' : 'L/100'}</span>
               </div>
               <span className="metric-sub">
-                {live.speedKmh > 18 && live.gLong < -0.08
-                  ? 'TSI Schubabschaltung aktiv'
-                  : `Fahrt-Ø ${formatDeNumber(live.avgL100, 1)} L/100 km`}
+                {isCoastingCutOff
+                  ? 'Schubabschaltung'
+                  : `Ø ${formatDeNumber(live.avgL100, 1)} L/100 km`}
               </span>
             </div>
 
             <div className="metric-box">
-              <span className="eyebrow">Höhe & Steigung</span>
-              <div className="metric-value">
-                {Math.round(live.altitudeM)}
-                <span className="metric-unit">m ü. NN</span>
-              </div>
-              <span className="metric-sub">
-                Steigung: {live.gradePercent > 0 ? '+' : ''}
-                {formatDeNumber(live.gradePercent, 1)} %
-              </span>
-            </div>
-
-            <div className="metric-box">
-              <span className="eyebrow">Etappe & Dauer</span>
+              <span className="eyebrow">Etappe & Zeit</span>
               <div className="metric-value">
                 {formatDeNumber(live.distanceKm, 2)}
                 <span className="metric-unit">km</span>
               </div>
               <span className="metric-sub">
-                Zeit {formatDuration(live.elapsedSec)} · Stand {Math.floor(live.idleSec / 60)}m
+                {formatDuration(live.elapsedSec)} · Stand {Math.floor(live.idleSec / 60)}m
               </span>
             </div>
 
             <div className="metric-box">
-              <span className="eyebrow">Live-Fahrtkosten</span>
+              <span className="eyebrow">50L-Tank & Rest</span>
+              <div className="metric-value">
+                {liveRemainingKm}
+                <span className="metric-unit">km</span>
+              </div>
+              <span className="metric-sub">
+                {formatDeNumber(liveRemainingLiters, 1)} L ({Math.round(tankPct)} %)
+              </span>
+            </div>
+
+            <div className="metric-box">
+              <span className="eyebrow">Fahrtkosten</span>
               <div className="metric-value">
                 {formatDeNumber(live.tripFuelCostEur, 2)}
-                <span className="metric-unit">€ Sprit</span>
+                <span className="metric-unit">€</span>
               </div>
               <span className="metric-sub">
                 Vollkosten {formatDeNumber(live.tripFullCostEur, 2)} €
@@ -576,200 +679,304 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
             </div>
           </div>
 
-          {/* 50L Live Fuel Bar */}
-          <div style={{ marginTop: '14px' }}>
+          {/* Slim 50L Fuel Bar */}
+          <div className="bar-track" style={{ marginTop: '10px' }} title="Roter Strich = 7,0 L Reserve">
             <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                fontSize: '0.78rem',
-                marginBottom: '6px',
-              }}
-              className="tabular"
-            >
-              <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>
-                50L-Tank live: <strong>{formatDeNumber(liveRemainingLiters, 1)} L</strong> (
-                {Math.round(tankPct)} %)
-              </span>
-              <span
-                style={{
-                  color:
-                    liveRemainingLiters <= vehicle.reserveLiters
-                      ? 'var(--amber)'
-                      : 'var(--emerald-bright)',
-                  fontWeight: 700,
-                }}
-              >
-                Rest ~{liveRemainingKm} km
-              </span>
-            </div>
-            <div className="bar-track" title="Roter Strich = 7,0 L Reserve">
-              <div
-                className={`bar-fill ${
-                  liveRemainingLiters <= vehicle.reserveLiters ? 'bar-fill-amber' : ''
-                }`}
-                style={{ width: `${tankPct}%` }}
-              />
-              <div className="reserve-marker" />
-            </div>
+              className={`bar-fill ${
+                liveRemainingLiters <= vehicle.reserveLiters ? 'bar-fill-amber' : ''
+              }`}
+              style={{ width: `${tankPct}%` }}
+            />
+            <div className="reserve-marker" />
           </div>
         </section>
 
-        {/* Right: 2D G-Force Ball, Warm-Up Timer & Controls */}
-        <section className="panel" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        {/* RIGHT / SECONDARY: G-Sensor Calibration, Sprint Timer & Controls */}
+        <section className="panel" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {/* Compact Overflow-Safe G-Force + Calibration Row */}
           <div
             style={{
               display: 'flex',
-              justifyContent: 'space-between',
               alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
             }}
           >
-            <div>
-              <h2 className="panel-title">G-Kraft-Dynamik & Warmfahr-Schutz</h2>
-              <p className="panel-desc">S24-Ultra-Beschleunigungssensorik in Echtzeit</p>
+            <div style={{ minWidth: 0 }}>
+              <h2 className="panel-title">3D G-Sensor & Warmfahr-Schutz</h2>
+              <p className="panel-desc">
+                {live.isMountCalibrated
+                  ? 'Halterungswinkel kalibriert'
+                  : 'Automatische Gravitations-Ausrichtung'}
+              </p>
             </div>
-            <span className="chip chip-sky">{formatDeNumber(totalG, 2)} g</span>
+            <button
+              id="btn-calibrate-g"
+              type="button"
+              className="btn btn-sm"
+              onClick={onCalibrateMount}
+              title="Aktuelle Handy-Position in der Halterung als 0,00 g Nullpunkt speichern"
+            >
+              <Crosshair size={14} color="var(--emerald-bright)" />
+              0,00 g Nullen
+            </button>
           </div>
 
-          {/* 2D G-Force Radar */}
+          {/* Responsive G-Force Radar + Peaks/Warmup (Fits 340px+ cleanly!) */}
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: '148px 1fr',
-              gap: '14px',
+              gridTemplateColumns: '112px minmax(0, 1fr)',
+              gap: '10px',
               alignItems: 'center',
             }}
           >
             <svg
-              viewBox="-72 -72 144 144"
+              viewBox="-58 -58 116 116"
               style={{
-                width: '148px',
-                height: '148px',
-                background: 'var(--bg-oled)',
+                width: '112px',
+                height: '112px',
+                background: '#05080c',
                 borderRadius: '50%',
                 border: '1px solid var(--border-strong)',
+                display: 'block',
               }}
               aria-label="2D G-Kraft-Anzeige"
             >
-              {/* Crosshairs */}
-              <line x1="-68" y1="0" x2="68" y2="0" stroke="hsla(208,20%,75%,0.12)" strokeWidth="1" />
-              <line x1="0" y1="-68" x2="0" y2="68" stroke="hsla(208,20%,75%,0.12)" strokeWidth="1" />
-              {/* 0.25g Eco Ring */}
+              <line x1="-54" y1="0" x2="54" y2="0" stroke="rgba(196,214,232,0.12)" strokeWidth="1" />
+              <line x1="0" y1="-54" x2="0" y2="54" stroke="rgba(196,214,232,0.12)" strokeWidth="1" />
               <circle
                 cx="0"
                 cy="0"
-                r={(0.25 / maxGScale) * 56}
+                r={(0.25 / maxGScale) * gRadiusPx}
                 fill="none"
-                stroke="hsla(154, 82%, 44%, 0.35)"
+                stroke="rgba(20, 201, 123, 0.35)"
                 strokeDasharray="3 3"
                 strokeWidth="1.2"
               />
-              {/* 0.50g Harsh Ring */}
               <circle
                 cx="0"
                 cy="0"
-                r={(0.5 / maxGScale) * 56}
+                r={(0.5 / maxGScale) * gRadiusPx}
                 fill="none"
-                stroke="hsla(37, 92%, 55%, 0.38)"
+                stroke="rgba(245, 158, 11, 0.38)"
                 strokeWidth="1.2"
               />
-              <text x="0" y="-58" textAnchor="middle" fill="var(--text-muted)" fontSize="8">
-                BREMSEN
-              </text>
-              <text x="0" y="64" textAnchor="middle" fill="var(--text-muted)" fontSize="8">
-                BESCHL.
-              </text>
-              {/* Live G-Ball with Halo */}
               <circle
                 cx={dotX}
                 cy={dotY}
-                r="14"
+                r="11"
                 fill={
                   totalG > 0.42
-                    ? 'hsla(353, 85%, 59%, 0.22)'
+                    ? 'rgba(239, 68, 68, 0.22)'
                     : totalG > 0.26
-                      ? 'hsla(38, 94%, 56%, 0.22)'
-                      : 'hsla(155, 84%, 45%, 0.2)'
+                      ? 'rgba(245, 158, 11, 0.22)'
+                      : 'rgba(20, 201, 123, 0.2)'
                 }
-                style={{ transition: 'cx 120ms linear, cy 120ms linear' }}
+                style={{ transition: 'cx 110ms linear, cy 110ms linear' }}
               />
               <circle
                 cx={dotX}
                 cy={dotY}
-                r="6.8"
-                fill={totalG > 0.42 ? 'var(--crimson)' : totalG > 0.26 ? 'var(--amber)' : 'var(--emerald-bright)'}
+                r="5.5"
+                fill={
+                  totalG > 0.42
+                    ? 'var(--crimson)'
+                    : totalG > 0.26
+                      ? 'var(--amber)'
+                      : 'var(--emerald-bright)'
+                }
                 stroke="#ffffff"
-                strokeWidth="1.4"
-                style={{ transition: 'cx 120ms linear, cy 120ms linear' }}
+                strokeWidth="1.3"
+                style={{ transition: 'cx 110ms linear, cy 110ms linear' }}
               />
             </svg>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <div className="metric-box" style={{ padding: '9px 12px' }}>
-                <span className="eyebrow">Spitzenwerte (Fahrt)</span>
-                <div style={{ fontSize: '0.82rem', display: 'grid', gap: '3px' }} className="tabular">
-                  <span>Bremsen: <strong>{formatDeNumber(live.peakBrakeG, 2)} g</strong></span>
-                  <span>Beschl.: <strong>{formatDeNumber(live.peakAccelG, 2)} g</strong></span>
-                  <span>Kurve: <strong>{formatDeNumber(live.peakCornerG, 2)} g</strong></span>
-                </div>
-              </div>
-
-              {/* TSI Cold-Start Warmup Indicator */}
-              <div className="metric-box" style={{ padding: '9px 12px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', minWidth: 0 }}>
+              <div className="metric-box" style={{ padding: '8px 10px' }}>
                 <div
                   style={{
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
-                    fontSize: '0.75rem',
-                    marginBottom: '4px',
+                    gap: '6px',
                   }}
                 >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontWeight: 650 }}>
+                  <span className="eyebrow">Live & Peaks</span>
+                  <span
+                    style={{ fontSize: '0.78rem', fontWeight: 760, color: 'var(--sky)' }}
+                    className="tabular"
+                  >
+                    {formatDeNumber(totalG, 2)} g
+                  </span>
+                </div>
+                <div
+                  style={{
+                    fontSize: '0.75rem',
+                    color: 'var(--text-secondary)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    gap: '6px',
+                  }}
+                  className="tabular"
+                >
+                  <span>Brems {formatDeNumber(live.peakBrakeG, 2)}g</span>
+                  <span>Kurve {formatDeNumber(live.peakCornerG, 2)}g</span>
+                </div>
+              </div>
+
+              <div className="metric-box" style={{ padding: '8px 10px' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    fontSize: '0.73rem',
+                    marginBottom: '3px',
+                  }}
+                >
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      fontWeight: 660,
+                      minWidth: 0,
+                    }}
+                  >
                     <Flame
-                      size={14}
+                      size={13}
                       color={live.warmupProgressPct >= 100 ? 'var(--emerald)' : 'var(--amber)'}
                     />
-                    {live.warmupProgressPct >= 100 ? 'Motor betriebswarm' : 'TSI Warmfahr-Phase'}
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {live.warmupProgressPct >= 100 ? 'TSI Betriebswarm' : 'Warmfahr-Phase'}
+                    </span>
                   </span>
-                  <span className="tabular">{Math.round(live.warmupProgressPct)} %</span>
+                  <span className="tabular">{Math.round(live.warmupProgressPct)}%</span>
                 </div>
-                <div className="bar-track" style={{ height: '7px' }}>
+                <div className="bar-track" style={{ height: '6px' }}>
                   <div
                     className={`bar-fill ${live.warmupProgressPct < 100 ? 'bar-fill-amber' : ''}`}
                     style={{ width: `${live.warmupProgressPct}%` }}
                   />
                 </div>
-                <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                  {live.warmupProgressPct >= 100
-                    ? 'Öl auf Zieltemperatur (~90 °C)'
-                    : 'Bis 100 % sanft unter 3.000 U/min bleiben'}
-                </span>
               </div>
             </div>
           </div>
 
-          {/* Primary Cockpit Action Buttons */}
-          <div className="action-strip" style={{ marginTop: 'auto' }}>
+          {/* TSI Sprint & Elasticity Performance Strip (0-100 / 60-100 / 80-120) */}
+          <div
+            className="metric-box"
+            style={{
+              padding: '9px 11px',
+              background: 'rgba(8, 13, 19, 0.9)',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: '5px',
+              }}
+            >
+              <span
+                className="eyebrow"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              >
+                <Timer size={12} color="var(--emerald-bright)" />
+                TSI Elastizität & Sprint (GPS-Automatik)
+              </span>
+              <button
+                id="btn-reset-sprints"
+                type="button"
+                onClick={onResetSprints}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'var(--text-muted)',
+                  fontSize: '0.7rem',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '3px',
+                  padding: '0 2px',
+                }}
+              >
+                <RotateCcw size={11} /> Reset
+              </button>
+            </div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                gap: '6px',
+                textAlign: 'center',
+              }}
+              className="tabular"
+            >
+              {[
+                {
+                  label: '0–100',
+                  cur: live.currentSprints.zeroTo100Sec,
+                  best: bestSprints.zeroTo100Sec,
+                },
+                {
+                  label: '60–100',
+                  cur: live.currentSprints.sixtyTo100Sec,
+                  best: bestSprints.sixtyTo100Sec,
+                },
+                {
+                  label: '80–120',
+                  cur: live.currentSprints.eightyTo120Sec,
+                  best: bestSprints.eightyTo120Sec,
+                },
+              ].map((sp) => (
+                <div
+                  key={sp.label}
+                  style={{
+                    background: 'var(--bg-surface-1)',
+                    borderRadius: '8px',
+                    padding: '5px 4px',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontWeight: 700 }}>
+                    {sp.label}
+                  </div>
+                  <div style={{ fontSize: '0.88rem', fontWeight: 770, color: 'var(--text-primary)' }}>
+                    {sp.cur !== null ? `${formatDeNumber(sp.cur, 1)}s` : '—'}
+                  </div>
+                  {sp.best !== null && (
+                    <div style={{ fontSize: '0.62rem', color: 'var(--emerald-bright)' }}>
+                      Best {formatDeNumber(sp.best, 1)}s
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Primary Driver Action Grid */}
+          <div className="cockpit-actions">
             {!live.isRecording ? (
               <button
                 id="btn-start-trip"
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-primary btn-hero"
                 onClick={() => onStartTrip()}
               >
-                <Play size={18} />
-                Fahrt starten
+                <Play size={19} />
+                Fahrt aufzeichnen
               </button>
             ) : (
               <button
                 id="btn-stop-trip"
                 type="button"
-                className="btn btn-danger"
+                className="btn btn-danger btn-hero"
                 onClick={onStopTrip}
               >
                 <Square size={18} />
-                Fahrt speichern
+                Fahrt beenden & speichern
               </button>
             )}
 
@@ -779,18 +986,8 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
               className="btn"
               onClick={() => setHudOpen(true)}
             >
-              <FlipHorizontal2 size={17} />
+              <FlipHorizontal2 size={16} />
               HUD-Spiegel
-            </button>
-
-            <button
-              id="btn-mark-event"
-              type="button"
-              className="btn"
-              onClick={() => onAddManualMarker('Fahrer-Markierung (Gefahr / Notiz)')}
-            >
-              <Flag size={17} />
-              Markieren {live.markerCount > 0 ? `(${live.markerCount})` : ''}
             </button>
 
             <button
@@ -799,8 +996,18 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
               className="btn"
               onClick={onQuickSaveParking}
             >
-              <MapPin size={17} />
-              Parkplatz merken
+              <MapPin size={16} />
+              Parken merken
+            </button>
+
+            <button
+              id="btn-mark-event"
+              type="button"
+              className="btn"
+              onClick={() => onAddManualMarker('Fahrer-Markierung')}
+            >
+              <Flag size={16} />
+              Markieren {live.markerCount > 0 ? `(${live.markerCount})` : ''}
             </button>
 
             <button
@@ -809,105 +1016,152 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
               className="btn"
               onClick={onGoToFuel}
             >
-              <Fuel size={17} />
+              <Fuel size={16} />
               50L Tanken
             </button>
           </div>
-        </section>
-      </div>
 
-      {/* Interactive Driving Simulator Test Bench (when in Simulation mode) */}
-      {live.sourceMode === 'simulation' && (
-        <section className="panel" style={{ padding: '14px 16px' }}>
+          {/* Compact Single-Row Trip Category & Collapsible Mode/Simulator Drawer */}
           <div
             style={{
               display: 'flex',
-              flexWrap: 'wrap',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: '8px',
-              marginBottom: '10px',
+              paddingTop: '4px',
+              borderTop: '1px solid var(--border-subtle)',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Gauge size={17} color="var(--emerald)" />
-              <span style={{ fontSize: '0.85rem', fontWeight: 680 }}>
-                Live-Manöver im Simulator auslösen
-              </span>
+            <div className="segmented-scroll" role="group" aria-label="Fahrtkategorie">
+              {(['Arbeitsweg', 'Privat', 'Dienstlich', 'Urlaub'] as TripCategory[]).map((cat) => (
+                <button
+                  key={cat}
+                  id={`btn-cockpit-cat-${cat.toLowerCase()}`}
+                  type="button"
+                  className={`seg-btn ${live.category === cat ? 'active' : ''}`}
+                  onClick={() => onSetCategory(cat)}
+                >
+                  {cat}
+                </button>
+              ))}
             </div>
-            <span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
-              Ideal zum sofortigen Testen von Score, G-Ball, Auto-Stopp & Crash-Watch
-            </span>
+
+            <button
+              id="btn-toggle-sim-drawer"
+              type="button"
+              className={`seg-btn ${
+                live.sourceMode === 'simulation' || toolsExpanded ? 'active' : ''
+              }`}
+              onClick={() => setToolsExpanded((v) => !v)}
+              title="Sensorquelle & Simulator-Testmenü"
+            >
+              <SlidersHorizontal size={13} style={{ verticalAlign: '-2px', marginRight: '4px' }} />
+              {live.sourceMode === 'gps' ? 'GPS' : 'Sim'}
+            </button>
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-            <button
-              id="btn-sim-cruise"
-              type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                if (!live.isRecording) onStartTrip('simulation');
-                onTriggerSimManeuver('cruise');
+          {toolsExpanded && (
+            <div
+              style={{
+                background: '#070b10',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: 'var(--radius-md)',
+                padding: '10px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
               }}
             >
-              <Compass size={14} />
-              Landstraße Eco (84 km/h)
-            </button>
-            <button
-              id="btn-sim-autobahn"
-              type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                if (!live.isRecording) onStartTrip('simulation');
-                onTriggerSimManeuver('autobahn');
-              }}
-            >
-              Autobahn (142 km/h)
-            </button>
-            <button
-              id="btn-sim-brake"
-              type="button"
-              className="btn btn-sm btn-amber"
-              onClick={() => {
-                if (!live.isRecording) onStartTrip('simulation');
-                onTriggerSimManeuver('brake');
-              }}
-            >
-              Starkes Bremsen (-0,52 g)
-            </button>
-            <button
-              id="btn-sim-corner"
-              type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                if (!live.isRecording) onStartTrip('simulation');
-                onTriggerSimManeuver('corner');
-              }}
-            >
-              Serpentine (0,45 g Quer)
-            </button>
-            <button
-              id="btn-sim-stop"
-              type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                if (!live.isRecording) onStartTrip('simulation');
-                onTriggerSimManeuver('stopped');
-              }}
-            >
-              Einparken / Auto-Stopp (10s Test)
-            </button>
-            <button
-              id="btn-sim-crash"
-              type="button"
-              className="btn btn-sm btn-danger"
-              onClick={onTriggerCrashTest}
-            >
-              Crash-Watch Notfall testen
-            </button>
-          </div>
+              <div className="segmented">
+                <button
+                  id="btn-mode-gps"
+                  type="button"
+                  className={`seg-btn ${live.sourceMode === 'gps' ? 'active' : ''}`}
+                  onClick={() => onSwitchSourceMode('gps')}
+                >
+                  Echtes S24 Ultra GPS & 3D-Sensoren
+                </button>
+                <button
+                  id="btn-mode-sim"
+                  type="button"
+                  className={`seg-btn ${live.sourceMode === 'simulation' ? 'active' : ''}`}
+                  onClick={() => onSwitchSourceMode('simulation')}
+                >
+                  Demo-Simulator (Trockentest)
+                </button>
+              </div>
+
+              {live.sourceMode === 'simulation' && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  <button
+                    id="btn-sim-cruise"
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      if (!live.isRecording) onStartTrip('simulation');
+                      onTriggerSimManeuver('cruise');
+                    }}
+                  >
+                    Landstraße 84
+                  </button>
+                  <button
+                    id="btn-sim-sprint"
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      if (!live.isRecording) onStartTrip('simulation');
+                      onTriggerSimManeuver('sprint');
+                    }}
+                  >
+                    0–120 Sprint testen
+                  </button>
+                  <button
+                    id="btn-sim-autobahn"
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      if (!live.isRecording) onStartTrip('simulation');
+                      onTriggerSimManeuver('autobahn');
+                    }}
+                  >
+                    Autobahn 142
+                  </button>
+                  <button
+                    id="btn-sim-brake"
+                    type="button"
+                    className="btn btn-sm btn-amber"
+                    onClick={() => {
+                      if (!live.isRecording) onStartTrip('simulation');
+                      onTriggerSimManeuver('brake');
+                    }}
+                  >
+                    Bremsen -0,52g
+                  </button>
+                  <button
+                    id="btn-sim-stop"
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      if (!live.isRecording) onStartTrip('simulation');
+                      onTriggerSimManeuver('stopped');
+                    }}
+                  >
+                    Auto-Stopp (10s)
+                  </button>
+                  <button
+                    id="btn-sim-crash"
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={onTriggerCrashTest}
+                  >
+                    Crash-Test
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </section>
-      )}
+      </div>
     </>
   );
 };
