@@ -201,8 +201,9 @@ export const SafetyS24View: React.FC<SafetyS24ViewProps> = ({
                 3. Aktion („Dann“): Android-APK direkt öffnen oder PWA-Link starten
               </div>
               <div style={{ fontSize: '0.79rem', color: 'var(--text-secondary)' }}>
-                <strong>Als Android-APK:</strong> Wähle <strong>Apps → App öffnen → Fabia 50L</strong>{' '}
-                und aktiviere unten den Schalter <em>„Beim App-Start sofort aufzeichnen“</em>.<br />
+                <strong>Als Android-APK:</strong> Wähle <strong>Apps → App öffnen → Telematik</strong>{' '}
+                (ab 12 km/h startet die Aufzeichnung automatisch – oder aktiviere unten den
+                Sofort-Start).<br />
                 <strong>Als Web-App (PWA):</strong> Wähle <strong>Website öffnen</strong> mit{' '}
                 <code>?autostart=1</code>. Nach{' '}
                 <strong>{db.vehicle.autoStopSeconds} Sek.</strong> Park-Stillstand stoppt & speichert

@@ -1,4 +1,4 @@
-package de.fabia4.telematik50l;
+package de.fabia4.telematik;
 
 import android.graphics.Color;
 import android.os.Bundle;

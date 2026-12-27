@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'de.fabia4.telematik50l',
-  appName: 'Fabia 50L',
+  appId: 'de.fabia4.telematik',
+  appName: 'Telematik',
   webDir: 'dist',
   backgroundColor: '#05080c',
   plugins: {

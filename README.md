@@ -32,9 +32,9 @@ Unter **[Releases](../../releases)** findest du zu **jeder Version** (`v1.0.0`, 
 
 ### Weg 1 (Empfohlen): Als echte Android-App (`.apk`) aus GitHub Releases
 1. Öffne auf deinem Galaxy S24 Ultra die **[GitHub Releases-Seite](../../releases)** dieses Projekts.
-2. Lade bei der gewünschten Version die Datei **`fabia-iv-telematik-vX.Y.Z.apk`** herunter.
-3. Tippe die heruntergeladene `.apk`-Datei an (falls Android einmalig fragt: *„Installation aus dieser Quelle zulassen“* bestätigen → *Installieren*).
-4. Öffne **Fabia 50L** und erlaube beim ersten Start den **Standortzugriff (Genauer Standort)** – fertig! Alle Daten bleiben 100 % offline auf deinem S24 Ultra.
+2. Lade bei der gewünschten Version die Datei **`telematik-vX.Y.Z.apk`** herunter.
+3. Tippe die heruntergeladene `.apk`-Datei an (falls Android einmalig fragt: *„Installation aus dieser Quelle zulassen“* bestätigen → *Installieren*). *Hinweis: Falls auf dem S24 Ultra unter „Einstellungen → Sicherheit und Datenschutz → Automatische Sperre“ (Samsung Auto Blocker) aktiv ist, diese für APK-Installationen außerhalb des Play Stores kurz ausschalten.*
+4. Öffne **Telematik** und erlaube beim ersten Start den **Standortzugriff (Genauer Standort)** – fertig! Alle Daten bleiben 100 % offline auf deinem S24 Ultra.
 
 ### Weg 2 (Alternativ): Als Offline-PWA über Chrome
 - Falls GitHub Pages im Repository aktiviert ist, öffne die Pages-URL in **Chrome** auf dem S24 Ultra → Menü **⋮** → **„App installieren“ / „Zum Startbildschirm hinzufügen“**. Nach dem ersten Öffnen läuft die PWA durch den Service Worker ebenfalls komplett offline.
@@ -45,11 +45,11 @@ Unter **[Releases](../../releases)** findest du zu **jeder Version** (`v1.0.0`, 
 
 Da dein Škoda Fabia IV Android Auto per USB-Kabel nutzt, übernimmt **Samsung Modi & Routinen** auf dem S24 Ultra den vollautomatischen Start:
 
-1. Öffne in unserer App den Reiter **S24 & Notfall** und schalte **„Beim Öffnen der App Fahrt sofort automatisch starten“** auf **Aktiv**.
+1. Öffne in unserer App den Reiter **S24 & SOS** (ab 12 km/h GPS startet die Aufzeichnung bereits von selbst – optional kannst du auch *„Beim App-Start sofort aufzeichnen“* aktivieren).
 2. Öffne auf dem Galaxy S24 Ultra **Einstellungen → Modi & Routinen → Routinen → `+`**.
 3. **Wenn:** `App geöffnet → Android Auto` *(optional zusätzlich: `Ladestatus → Kabelgebundenes Laden`)*.
 4. **Dann:**
-   - **Bei installierter `.apk`:** `Apps → App öffnen → Fabia 50L`
+   - **Bei installierter `.apk`:** `Apps → App öffnen → Telematik`
    - **Bei installierter PWA:** `Internet → Website öffnen → <App-URL>?autostart=1`
 
 Sobald du das USB-Kabel im Fabia einsteckst und das Handy entsperrt in der Halterung steckt, startet die Fahrtaufzeichnung inkl. Display-Wake-Lock von selbst – und speichert nach dem Einparken automatisch Fahrt, Score und Parkposition.

@@ -8,11 +8,14 @@ def computedVersionCode = (semverParts[0].toInteger() * 10000) +
     ((semverParts.size() > 1 ? semverParts[1].toInteger() : 0) * 100) +
     (semverParts.size() > 2 ? semverParts[2].toInteger() : 0)
 
+def releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+def hasReleaseKeystore = releaseKeystorePath != null && !releaseKeystorePath.isEmpty() && file(releaseKeystorePath).exists()
+
 android {
-    namespace = "de.fabia4.telematik50l"
+    namespace = "de.fabia4.telematik"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "de.fabia4.telematik50l"
+        applicationId "de.fabia4.telematik"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode computedVersionCode
@@ -24,10 +27,25 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-    buildTypes {
+    signingConfigs {
         release {
-            // Sign with standard Android debug key by default so GitHub Release APKs are directly installable on Galaxy S24 Ultra without Play Store
+            if (hasReleaseKeystore) {
+                storeFile file(releaseKeystorePath)
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+            }
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+    }
+    buildTypes {
+        debug {
             signingConfig signingConfigs.debug
+        }
+        release {
+            signingConfig hasReleaseKeystore ? signingConfigs.release : signingConfigs.debug
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

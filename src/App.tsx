@@ -1340,9 +1340,9 @@ export function App() {
             <Gauge size={18} />
           </div>
           <div style={{ minWidth: 0 }}>
-            <h1 className="brand-title">Fabia IV · 50L Telematik</h1>
+            <h1 className="brand-title">Telematik</h1>
             <p className="brand-subtitle">
-              {Math.round(db.vehicle.odometerKm).toLocaleString('de-DE')} km · ~
+              Fabia IV · {Math.round(db.vehicle.odometerKm).toLocaleString('de-DE')} km · ~
               {fuelAnalytics.estimatedRemainingRangeKm} km Rest
             </p>
           </div>
