@@ -1,4 +1,4 @@
-export type TabId = 'cockpit' | 'fuel' | 'trips' | 'vehicle' | 'safety';
+export type TabId = 'cockpit' | 'fuel' | 'trips' | 'vehicle';
 
 export type TripCategory = 'Privat' | 'Arbeitsweg' | 'Dienstlich' | 'Urlaub';
 

@@ -4,7 +4,7 @@ const config: CapacitorConfig = {
   appId: 'de.fabia4.telematik',
   appName: 'Telematik',
   webDir: 'dist',
-  backgroundColor: '#05080c',
+  backgroundColor: '#000000',
   plugins: {
     SystemBars: {
       style: 'DARK',
@@ -13,7 +13,7 @@ const config: CapacitorConfig = {
   },
   android: {
     allowMixedContent: false,
-    backgroundColor: '#05080c',
+    backgroundColor: '#000000',
   },
 };
 

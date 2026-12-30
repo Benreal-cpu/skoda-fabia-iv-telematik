@@ -4,19 +4,15 @@ import {
   Fuel,
   Route,
   Car,
-  ShieldCheck,
   PhoneCall,
   XCircle,
-  WifiOff,
   CheckCircle2,
-  Sliders,
 } from 'lucide-react';
 import type {
   AppDatabase,
   FuelEntry,
   ParkingSpot,
   RoutePoint,
-  SprintRecords,
   TabId,
   TelemetryEvent,
   TripCategory,
@@ -43,18 +39,7 @@ import type {
 } from './components/CockpitView';
 import { FuelManagerView } from './components/FuelManagerView';
 import { TripsScoreView } from './components/TripsScoreView';
-import { VehicleServiceView } from './components/VehicleServiceView';
-import { RescueCardSvg, SafetyS24View } from './components/SafetyS24View';
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-}
-
-const EMPTY_SPRINTS: SprintRecords = {
-  zeroTo100Sec: null,
-  sixtyTo100Sec: null,
-  eightyTo120Sec: null,
-};
+import { RescueCardSvg, VehicleServiceView } from './components/VehicleServiceView';
 
 export function App() {
   const [db, setDb] = useState<AppDatabase>(() => loadDatabase());
@@ -63,16 +48,6 @@ export function App() {
     return params.get('tab') === 'fuel' ? 'fuel' : 'cockpit';
   });
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-
-  // Quick-Setup modal state ("Mein Fabia IV einrichten")
-  const [quickSetupOpen, setQuickSetupOpen] = useState(false);
-  const [setupOdo, setSetupOdo] = useState(() => String(Math.round(db.vehicle.odometerKm)));
-  const [setupEngine, setSetupEngine] = useState<VehicleProfile['engineVariant']>(
-    db.vehicle.engineVariant
-  );
-  const [setupTankL, setSetupTankL] = useState<number>(35);
-  const [setupClearDemo, setSetupClearDemo] = useState<boolean>(true);
 
   // Crash-Watch modal state
   const [crashModalOpen, setCrashModalOpen] = useState(false);
@@ -83,7 +58,7 @@ export function App() {
     lng: 8.6821,
   });
 
-  // Live Cockpit Telemetry state (defaults to real S24 Ultra GPS when available!)
+  // Live Telemetry State (Always defaults to real GPS on S24 Ultra)
   const [live, setLive] = useState<LiveTelemetryState>(() => ({
     isRecording: false,
     sourceMode: typeof navigator !== 'undefined' && 'geolocation' in navigator ? 'gps' : 'simulation',
@@ -91,7 +66,7 @@ export function App() {
     wakeLockActive: false,
     gpsAccuracyM: null,
     headingDeg: null,
-    gpsStatusText: 'S24 Ultra Live-GPS bereit',
+    gpsStatusText: 'GPS wird gesucht…',
     speedKmh: 0,
     altitudeM: 114,
     gradePercent: 0,
@@ -111,13 +86,10 @@ export function App() {
     tripFullCostEur: 0,
     warmupProgressPct: 0,
     autoStopCountdownSec: null,
-    category: 'Arbeitsweg',
     markerCount: 0,
-    speedLimitKmh: 100,
-    currentSprints: { ...EMPTY_SPRINTS },
   }));
 
-  // Mutable refs for active trip trajectory, 3D mount calibration & sprint timers
+  // Mutable refs for trajectory, 3D mount calibration & timers
   const pointsRef = useRef<RoutePoint[]>([]);
   const eventsRef = useRef<TelemetryEvent[]>([]);
   const currentCoordsRef = useRef<{ lat: number; lng: number; alt: number }>({
@@ -132,25 +104,10 @@ export function App() {
   const liveSnapshotRef = useRef<LiveTelemetryState>(live);
   const recordingGuardRef = useRef<boolean>(false);
 
-  // 3D Accelerometer mount gravity baseline & raw reading
+  // 3D Accelerometer gravity baseline + smooth low-pass filter for organic G-Orb motion
   const rawGravityAccRef = useRef<{ x: number; y: number; z: number }>({ x: 0, y: 0, z: 9.81 });
   const mountZeroRef = useRef<{ x: number; y: number; z: number } | null>(null);
   const smoothedGRef = useRef<{ gLat: number; gLong: number }>({ gLat: 0, gLong: 0 });
-
-  // Sprint / Elasticity timestamps (ms)
-  const sprintMarksRef = useRef<{
-    zeroStartMs: number | null;
-    sixtyStartMs: number | null;
-    eightyStartMs: number | null;
-    lastSpeedKmh: number;
-  }>({
-    zeroStartMs: null,
-    sixtyStartMs: null,
-    eightyStartMs: null,
-    lastSpeedKmh: 0,
-  });
-
-  const lastLimitChimeMsRef = useRef<number>(0);
 
   useEffect(() => {
     liveSnapshotRef.current = live;
@@ -160,10 +117,9 @@ export function App() {
     setToastMsg(msg);
     window.setTimeout(() => {
       setToastMsg((prev) => (prev === msg ? null : prev));
-    }, 3200);
+    }, 3000);
   }, []);
 
-  // Persist DB offline
   useEffect(() => {
     saveDatabase(db);
   }, [db]);
@@ -173,17 +129,12 @@ export function App() {
     [db.fuelEntries, db.trips, db.vehicle]
   );
 
-  // PWA install prompt listener
-  useEffect(() => {
-    const handler = (e: Event) => {
-      e.preventDefault();
-      setInstallPrompt(e as BeforeInstallPromptEvent);
-    };
-    window.addEventListener('beforeinstallprompt', handler);
-    return () => window.removeEventListener('beforeinstallprompt', handler);
-  }, []);
+  const avgScore = useMemo(() => {
+    if (db.trips.length === 0) return 100;
+    return Math.round(db.trips.reduce((s, t) => s + t.score.overall, 0) / db.trips.length);
+  }, [db.trips]);
 
-  // Screen Wake Lock helper (re-acquired on visibilitychange too!)
+  // Screen Wake Lock
   const acquireWakeLock = useCallback(async () => {
     try {
       if ('wakeLock' in navigator && navigator.wakeLock) {
@@ -217,108 +168,6 @@ export function App() {
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [acquireWakeLock]);
 
-  // Helper to evaluate 0-100 / 60-100 / 80-120 sprint crossings on any speed update
-  const evaluateSprintTimers = useCallback(
-    (newSpeedKmh: number, nowMs: number) => {
-      const marks = sprintMarksRef.current;
-      const prevSpeed = marks.lastSpeedKmh;
-      marks.lastSpeedKmh = newSpeedKmh;
-
-      if (newSpeedKmh <= 2.2) {
-        marks.zeroStartMs = nowMs;
-        marks.sixtyStartMs = null;
-        marks.eightyStartMs = null;
-        return;
-      }
-
-      if (prevSpeed < 60 && newSpeedKmh >= 60) {
-        marks.sixtyStartMs = nowMs;
-      }
-      if (prevSpeed < 80 && newSpeedKmh >= 80) {
-        marks.eightyStartMs = nowMs;
-      }
-      if (newSpeedKmh < 55) {
-        marks.sixtyStartMs = null;
-      }
-      if (newSpeedKmh < 75) {
-        marks.eightyStartMs = null;
-      }
-
-      let updatedZero100: number | null = null;
-      let updatedSixty100: number | null = null;
-      let updatedEighty120: number | null = null;
-
-      if (prevSpeed < 100 && newSpeedKmh >= 100) {
-        if (marks.zeroStartMs !== null) {
-          const dt = (nowMs - marks.zeroStartMs) / 1000;
-          if (dt >= 3.5 && dt <= 35) {
-            updatedZero100 = Number(dt.toFixed(1));
-          }
-          marks.zeroStartMs = null;
-        }
-        if (marks.sixtyStartMs !== null) {
-          const dt = (nowMs - marks.sixtyStartMs) / 1000;
-          if (dt >= 1.5 && dt <= 25) {
-            updatedSixty100 = Number(dt.toFixed(1));
-          }
-          marks.sixtyStartMs = null;
-        }
-      }
-
-      if (prevSpeed < 120 && newSpeedKmh >= 120 && marks.eightyStartMs !== null) {
-        const dt = (nowMs - marks.eightyStartMs) / 1000;
-        if (dt >= 1.8 && dt <= 30) {
-          updatedEighty120 = Number(dt.toFixed(1));
-        }
-        marks.eightyStartMs = null;
-      }
-
-      if (
-        updatedZero100 !== null ||
-        updatedSixty100 !== null ||
-        updatedEighty120 !== null
-      ) {
-        playCockpitTone('milestone');
-        setLive((prev) => ({
-          ...prev,
-          currentSprints: {
-            zeroTo100Sec: updatedZero100 ?? prev.currentSprints.zeroTo100Sec,
-            sixtyTo100Sec: updatedSixty100 ?? prev.currentSprints.sixtyTo100Sec,
-            eightyTo120Sec: updatedEighty120 ?? prev.currentSprints.eightyTo120Sec,
-          },
-        }));
-
-        setDb((old) => {
-          const best = old.bestSprints ?? EMPTY_SPRINTS;
-          return {
-            ...old,
-            bestSprints: {
-              zeroTo100Sec:
-                updatedZero100 !== null
-                  ? best.zeroTo100Sec === null
-                    ? updatedZero100
-                    : Math.min(best.zeroTo100Sec, updatedZero100)
-                  : best.zeroTo100Sec,
-              sixtyTo100Sec:
-                updatedSixty100 !== null
-                  ? best.sixtyTo100Sec === null
-                    ? updatedSixty100
-                    : Math.min(best.sixtyTo100Sec, updatedSixty100)
-                  : best.sixtyTo100Sec,
-              eightyTo120Sec:
-                updatedEighty120 !== null
-                  ? best.eightyTo120Sec === null
-                    ? updatedEighty120
-                    : Math.min(best.eightyTo120Sec, updatedEighty120)
-                  : best.eightyTo120Sec,
-            },
-          };
-        });
-      }
-    },
-    []
-  );
-
   const startTrip = useCallback(
     (explicitMode?: SensorSourceMode, fromAutostart = false) => {
       if (recordingGuardRef.current) return;
@@ -337,21 +186,16 @@ export function App() {
       ];
       eventsRef.current = [];
       standstillSecRef.current = 0;
-      if (targetMode === 'simulation' && simProfileRef.current === 'stopped') {
-        simProfileRef.current = 'cruise';
-      }
+      simProfileRef.current = 'cruise';
       void acquireWakeLock();
       playCockpitTone('start');
 
+      setActiveTab('cockpit');
       setLive((prev) => ({
         ...prev,
         isRecording: true,
         sourceMode: targetMode,
         autoStartedByRoutine: fromAutostart,
-        gpsStatusText:
-          targetMode === 'gps'
-            ? 'Live-GPS & 3D-G-Sensor zeichnen auf'
-            : 'Simulator-Aufzeichnung aktiv',
         peakBrakeG: 0,
         peakAccelG: 0,
         peakCornerG: 0,
@@ -366,14 +210,8 @@ export function App() {
         autoStopCountdownSec: null,
         markerCount: 0,
       }));
-
-      showToast(
-        fromAutostart
-          ? 'Auto-Start aktiv: Fahrtaufzeichnung läuft!'
-          : 'Fahrtaufzeichnung gestartet'
-      );
     },
-    [acquireWakeLock, db.vehicle.baselineConsumptionL100, showToast]
+    [acquireWakeLock, db.vehicle.baselineConsumptionL100]
   );
 
   const stopAndSaveTrip = useCallback(() => {
@@ -388,9 +226,7 @@ export function App() {
     const durMin = Math.max(1, Number((snap.elapsedSec / 60).toFixed(1)));
     const pts = [...pointsRef.current];
     const evs = [...eventsRef.current];
-    const maxSpd = Math.round(
-      Math.max(snap.speedKmh, ...pts.map((p) => p.speedKmh), 20)
-    );
+    const maxSpd = Math.round(Math.max(snap.speedKmh, ...pts.map((p) => p.speedKmh), 15));
     const avgSpd = Number((distKm / Math.max(0.02, snap.elapsedSec / 3600)).toFixed(1));
 
     let elevGain = 0;
@@ -410,19 +246,13 @@ export function App() {
     const newTrip: TripRecord = {
       id: `trip-${Date.now()}`,
       dateIso: new Date().toISOString(),
-      startLabel:
-        snap.sourceMode === 'simulation'
-          ? 'Start · Simulator-Etappe'
-          : 'GPS-Startpunkt (Offline)',
-      endLabel:
-        snap.sourceMode === 'simulation'
-          ? 'Ziel · Parkposition'
-          : `GPS-Ziel (${currentCoordsRef.current.lat.toFixed(4)}, ${currentCoordsRef.current.lng.toFixed(4)})`,
-      category: snap.category,
+      startLabel: snap.sourceMode === 'simulation' ? 'Demo-Fahrt' : 'Startpunkt',
+      endLabel: snap.sourceMode === 'simulation' ? 'Ziel (Demo)' : 'Parkposition',
+      category: 'Privat',
       distanceKm: distKm,
       durationMin: durMin,
       idleMin: Number((snap.idleSec / 60).toFixed(1)),
-      avgSpeedKmh: Math.min(195, avgSpd),
+      avgSpeedKmh: Math.min(200, avgSpd),
       maxSpeedKmh: maxSpd,
       elevationGainM: Math.round(elevGain),
       estimatedLPer100Km: avgL100,
@@ -434,9 +264,7 @@ export function App() {
       maxCornerG: snap.peakCornerG,
       warmupCompleted: snap.warmupProgressPct >= 100,
       score,
-      notes: snap.autoStartedByRoutine
-        ? 'Automatisch aufgezeichnet (Auto-Start)'
-        : '',
+      notes: '',
       points: pts,
       events: evs,
     };
@@ -460,8 +288,8 @@ export function App() {
         lng: endCoords.lng,
         addressHint:
           snap.sourceMode === 'simulation'
-            ? 'Automatisch gespeicherte Parkposition'
-            : 'S24 Ultra GPS-Parkposition (Fahrtende)',
+            ? 'Parkposition (Demo-Ende)'
+            : 'Letzte GPS-Parkposition',
         levelOrSpotNote: oldDb.parking?.levelOrSpotNote ?? '',
         ticketExpiresAtIso: null,
         photoDataUrl: oldDb.parking?.photoDataUrl ?? null,
@@ -472,17 +300,17 @@ export function App() {
     setLive((prev) => ({
       ...prev,
       isRecording: false,
+      sourceMode: typeof navigator !== 'undefined' && 'geolocation' in navigator ? 'gps' : 'simulation',
       autoStartedByRoutine: false,
       speedKmh: prev.sourceMode === 'simulation' ? 0 : prev.speedKmh,
       gLong: 0,
       gLat: 0,
       instantL100: 0,
       autoStopCountdownSec: null,
-      gpsStatusText: 'Fahrt gespeichert · Freifahrt bereit',
     }));
 
     showToast(
-      `Gespeichert (${formatDeNumber(distKm, 1)} km · Score ${score.overall}/100) + Parkplatz gemerkt`
+      `Fahrt gespeichert · ${formatDeNumber(distKm, 1)} km · Score ${score.overall}`
     );
   }, [
     db.vehicle.nonFuelCostPerKmEur,
@@ -505,7 +333,7 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ALWAYS-ON LIVE GPS + 3D DEVICEMOTION IN 'gps' MODE (Freifahrt + Recording + Auto-Start >= 12 km/h)
+  // ALWAYS-ON LIVE GPS + 3D G-SENSOR WHEN IN GPS MODE
   useEffect(() => {
     if (live.sourceMode !== 'gps') return undefined;
 
@@ -527,7 +355,6 @@ export function App() {
 
           setUserGpsCoords({ lat, lng });
 
-          // Ignore extreme cellular-jump outliers (> 120m accuracy when recording)
           let deltaKm = 0;
           let grade = liveSnapshotRef.current.gradePercent;
           let computedHeading =
@@ -537,7 +364,6 @@ export function App() {
 
           if (lastLat !== null && lastLng !== null && accM <= 95) {
             const rawStepKm = haversineKm(lastLat, lastLng, lat, lng);
-            // Ignore stationary GPS jitter smaller than max(4m, accuracy * 0.35)
             const jitterFloorKm = Math.max(0.004, (accM * 0.35) / 1000);
             if (rawStepKm >= jitterFloorKm && rawStepKm < 1.5) {
               deltaKm = rawStepKm;
@@ -569,9 +395,7 @@ export function App() {
           }
           currentCoordsRef.current = { lat, lng, alt };
 
-          evaluateSprintTimers(speedKmh, nowMs);
-
-          // Auto-Start trip recording when driving >= 12 km/h with decent GPS fix
+          // Auto-Start luminous orb driving mode at >= 12 km/h
           if (
             !recordingGuardRef.current &&
             db.vehicle.autoRecordAbove12Kmh !== false &&
@@ -585,7 +409,7 @@ export function App() {
             ...prev,
             gpsAccuracyM: accM,
             headingDeg: computedHeading,
-            gpsStatusText: `GPS aktiv (±${Math.round(accM)} m)`,
+            gpsStatusText: `GPS ±${Math.round(accM)} m`,
             speedKmh,
             altitudeM: alt,
             gradePercent: grade,
@@ -597,16 +421,14 @@ export function App() {
             ...prev,
             gpsAccuracyM: null,
             gpsStatusText:
-              err.code === 1
-                ? 'Standortberechtigung bitte in Android freigeben'
-                : 'Warte auf freies GPS-Signal…',
+              err.code === 1 ? 'Standort bitte erlauben' : 'Warte auf GPS-Signal…',
           }));
         },
         { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
       );
     }
 
-    // 3D Mount-Aware Accelerometer Handler (works upright in vent mount OR flat!)
+    // 3D Mount-Aware G-Force Sensor for Smooth Real-Time Orb Physics
     const handleMotion = (ev: DeviceMotionEvent) => {
       const inc = ev.accelerationIncludingGravity;
       const lin = ev.acceleration;
@@ -618,10 +440,8 @@ export function App() {
         rawGravityAccRef.current = { x: inc.x, y: inc.y, z: inc.z };
 
         if (mountZeroRef.current === null) {
-          // Initialize mount baseline automatically & adapt very slowly to road camber
           mountZeroRef.current = { x: inc.x, y: inc.y, z: inc.z };
         } else {
-          // Slow drift compensation only while driving straight/steady
           mountZeroRef.current = {
             x: mountZeroRef.current.x * 0.992 + inc.x * 0.008,
             y: mountZeroRef.current.y * 0.992 + inc.y * 0.008,
@@ -632,8 +452,6 @@ export function App() {
         const dx = (inc.x - mountZeroRef.current.x) / 9.81;
         const dy = (inc.y - mountZeroRef.current.y) / 9.81;
         const dz = (inc.z - mountZeroRef.current.z) / 9.81;
-
-        // Lateral cornering is phone X; longitudinal combines Y & Z according to phone pitch in mount
         const zDominant = Math.abs(mountZeroRef.current.y) > Math.abs(mountZeroRef.current.z);
         gx = dx;
         gy = zDominant ? dz : (dy + dz) * 0.72;
@@ -644,13 +462,13 @@ export function App() {
         return;
       }
 
-      // Exponential smoothing + small deadzone (< 0.025g) so resting in car mount reads a rock-solid 0.00 g
-      const smLat = smoothedGRef.current.gLat * 0.68 + gx * 0.32;
-      const smLong = smoothedGRef.current.gLong * 0.68 + gy * 0.32;
+      // Smooth organic low-pass filter so the glowing orb glides fluidly
+      const smLat = smoothedGRef.current.gLat * 0.72 + gx * 0.28;
+      const smLong = smoothedGRef.current.gLong * 0.72 + gy * 0.28;
       smoothedGRef.current = { gLat: smLat, gLong: smLong };
 
-      const cleanLat = Math.abs(smLat) < 0.025 ? 0 : Number(Math.max(-1.2, Math.min(1.2, smLat)).toFixed(2));
-      const cleanLong = Math.abs(smLong) < 0.025 ? 0 : Number(Math.max(-1.2, Math.min(1.2, smLong)).toFixed(2));
+      const cleanLat = Math.abs(smLat) < 0.02 ? 0 : Number(Math.max(-1.2, Math.min(1.2, smLat)).toFixed(2));
+      const cleanLong = Math.abs(smLong) < 0.02 ? 0 : Number(Math.max(-1.2, Math.min(1.2, smLong)).toFixed(2));
       const totalG = Math.hypot(cleanLat, cleanLong);
 
       if (totalG >= db.vehicle.crashThresholdG) {
@@ -688,45 +506,17 @@ export function App() {
   }, [
     db.vehicle.autoRecordAbove12Kmh,
     db.vehicle.crashThresholdG,
-    evaluateSprintTimers,
     live.sourceMode,
     startTrip,
   ]);
 
-  // 1-Second Telemetry Loop (Timers, Simulator Physics, Fuel Integration, Speed-Limit Chime, Auto-Stop)
+  // 1-Second Telemetry Loop (Timers, Demo Physics, Fuel & Auto-Stop)
   useEffect(() => {
+    if (!live.isRecording) return undefined;
+
     const timer = window.setInterval(() => {
       setLive((prev) => {
-        // StVO speed limit chime check (even during Freifahrt!)
-        const tol = db.vehicle.speedLimitToleranceKmh ?? 5;
-        if (
-          db.vehicle.speedLimitAudioEnabled !== false &&
-          prev.speedLimitKmh !== null &&
-          prev.speedKmh > prev.speedLimitKmh + tol
-        ) {
-          const now = Date.now();
-          if (now - lastLimitChimeMsRef.current > 12000) {
-            lastLimitChimeMsRef.current = now;
-            playCockpitTone('warn');
-          }
-        }
-
-        if (!prev.isRecording) {
-          // Update live instant consumption in Freifahrt GPS mode
-          if (prev.sourceMode === 'gps') {
-            const freeInstant = estimateInstantConsumptionL100(
-              prev.speedKmh,
-              prev.gLong,
-              prev.gradePercent,
-              true,
-              db.vehicle.baselineConsumptionL100
-            );
-            if (freeInstant !== prev.instantL100) {
-              return { ...prev, instantL100: freeInstant };
-            }
-          }
-          return prev;
-        }
+        if (!prev.isRecording) return prev;
 
         const nextElapsed = prev.elapsedSec + 1;
         let speedKmh = prev.speedKmh;
@@ -735,51 +525,41 @@ export function App() {
         let alt = prev.altitudeM;
         let grade = prev.gradePercent;
         let distKm = prev.distanceKm;
-        let headingDeg = prev.headingDeg;
 
         if (prev.sourceMode === 'simulation') {
           const profile = simProfileRef.current;
-          let targetSpeed = 84 + Math.sin(nextElapsed * 0.22) * 7;
-          if (profile === 'autobahn') targetSpeed = 142 + Math.sin(nextElapsed * 0.18) * 5;
-          else if (profile === 'sprint') targetSpeed = 128;
-          else if (profile === 'brake') targetSpeed = Math.max(18, prev.speedKmh - 26);
+          let targetSpeed = 78 + Math.sin(nextElapsed * 0.25) * 6;
+          if (profile === 'autobahn') targetSpeed = 136;
+          else if (profile === 'brake') targetSpeed = Math.max(12, prev.speedKmh - 34);
           else if (profile === 'corner') targetSpeed = 62;
           else if (profile === 'stopped') targetSpeed = 0;
 
           const deltaSpeed =
             profile === 'brake'
-              ? -18.5
-              : profile === 'sprint'
-                ? prev.speedKmh < 100
-                  ? 11.4
-                  : 7.2
+              ? -24
+              : profile === 'autobahn'
+                ? Math.min(18, (targetSpeed - prev.speedKmh) * 0.45)
                 : profile === 'stopped'
                   ? -Math.min(prev.speedKmh, 16)
-                  : (targetSpeed - prev.speedKmh) * 0.34;
+                  : (targetSpeed - prev.speedKmh) * 0.3;
 
           speedKmh = Math.max(0, prev.speedKmh + deltaSpeed);
-          evaluateSprintTimers(speedKmh, Date.now());
-
-          if (profile === 'sprint' && speedKmh >= 123) {
-            simProfileRef.current = 'autobahn';
-          }
-          if (profile === 'brake' && speedKmh <= 24) {
+          if (profile === 'brake' && speedKmh <= 18) {
             simProfileRef.current = 'cruise';
           }
 
-          gLong = Number(Math.max(-0.58, Math.min(0.44, deltaSpeed / 35.3)).toFixed(2));
+          gLong = Number(Math.max(-0.54, Math.min(0.42, deltaSpeed / 36)).toFixed(2));
           gLat =
             profile === 'corner'
-              ? Number((0.44 * Math.sin(nextElapsed * 0.9)).toFixed(2))
-              : Number((0.09 * Math.sin(nextElapsed * 0.35)).toFixed(2));
+              ? Number((0.42 * Math.sin(nextElapsed * 1.15)).toFixed(2))
+              : Number((0.06 * Math.sin(nextElapsed * 0.4)).toFixed(2));
 
-          grade = Number((Math.sin(nextElapsed * 0.08) * 3.0).toFixed(1));
+          grade = Number((Math.sin(nextElapsed * 0.08) * 2.5).toFixed(1));
           const stepKm = speedKmh / 3600;
           distKm = prev.distanceKm + stepKm;
           alt = prev.altitudeM + (stepKm * 1000 * grade) / 100;
 
           const headingRad = nextElapsed * 0.035;
-          headingDeg = Math.round(((headingRad * 180) / Math.PI) % 360);
           const nextLat = currentCoordsRef.current.lat + Math.cos(headingRad) * stepKm * 0.0088;
           const nextLng = currentCoordsRef.current.lng + Math.sin(headingRad) * stepKm * 0.013;
           currentCoordsRef.current = { lat: nextLat, lng: nextLng, alt };
@@ -850,7 +630,6 @@ export function App() {
         const tripFuelCostEur = tripFuelLiters * fuelAnalytics.avgPricePerLiter;
         const tripFullCostEur = tripFuelCostEur + distKm * db.vehicle.nonFuelCostPerKmEur;
 
-        // Standstill Auto-Stop detection
         const isStopped = speedKmh < 2;
         const nextIdle = isStopped ? prev.idleSec + 1 : prev.idleSec;
         const autoStopLimit =
@@ -871,7 +650,6 @@ export function App() {
           elapsedSec: nextElapsed,
           idleSec: nextIdle,
           speedKmh,
-          headingDeg,
           altitudeM: alt,
           gradePercent: grade,
           distanceKm: distKm,
@@ -896,29 +674,22 @@ export function App() {
     db.vehicle.autoStopSeconds,
     db.vehicle.baselineConsumptionL100,
     db.vehicle.nonFuelCostPerKmEur,
-    db.vehicle.speedLimitAudioEnabled,
-    db.vehicle.speedLimitToleranceKmh,
-    evaluateSprintTimers,
     fuelAnalytics.avgPricePerLiter,
+    live.isRecording,
   ]);
 
-  // Trigger auto-stop save when countdown reaches 0
   useEffect(() => {
     if (!live.isRecording || live.autoStopCountdownSec !== 0) return undefined;
-    const id = window.setTimeout(() => {
-      stopAndSaveTrip();
-    }, 0);
+    const id = window.setTimeout(() => stopAndSaveTrip(), 0);
     return () => window.clearTimeout(id);
   }, [live.autoStopCountdownSec, live.isRecording, stopAndSaveTrip]);
 
-  // Crash-Watch countdown timer
   useEffect(() => {
     if (!crashModalOpen || crashCountdown <= 0) return undefined;
     const id = window.setTimeout(() => setCrashCountdown((c) => c - 1), 1000);
     return () => window.clearTimeout(id);
   }, [crashCountdown, crashModalOpen]);
 
-  // 1-Tap 3D Mount Zero Calibration
   const handleCalibrateMount = () => {
     mountZeroRef.current = { ...rawGravityAccRef.current };
     smoothedGRef.current = { gLat: 0, gLong: 0 };
@@ -929,36 +700,7 @@ export function App() {
       isMountCalibrated: true,
     }));
     playCockpitTone('start');
-    showToast('Halterungswinkel als 0,00 g Nullpunkt kalibriert!');
-  };
-
-  const handleResetSprints = () => {
-    sprintMarksRef.current = {
-      zeroStartMs: live.speedKmh <= 2.2 ? Date.now() : null,
-      sixtyStartMs: null,
-      eightyStartMs: null,
-      lastSpeedKmh: live.speedKmh,
-    };
-    setLive((prev) => ({
-      ...prev,
-      currentSprints: { ...EMPTY_SPRINTS },
-    }));
-    showToast('Sprint-Stoppuhr zurückgesetzt');
-  };
-
-  const handleAddManualMarker = (label: string) => {
-    eventsRef.current.push({
-      id: `ev-${Date.now()}`,
-      type: 'manual_marker',
-      label,
-      gForce: Math.hypot(live.gLong, live.gLat),
-      speedKmh: Math.round(live.speedKmh),
-      lat: currentCoordsRef.current.lat,
-      lng: currentCoordsRef.current.lng,
-      timeOffsetSec: live.elapsedSec,
-    });
-    setLive((prev) => ({ ...prev, markerCount: prev.markerCount + 1 }));
-    showToast('GPS-Markierung auf aktueller Route gesetzt');
+    showToast('0,00 g kalibriert');
   };
 
   const handleSaveCurrentParking = () => {
@@ -977,22 +719,17 @@ export function App() {
           photoDataUrl: old.parking?.photoDataUrl ?? null,
         },
       }));
-      showToast('Parkposition offline gespeichert!');
+      showToast('Parkplatz gespeichert');
     };
 
     if ('geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
-        (pos) =>
-          saveSpot(
-            pos.coords.latitude,
-            pos.coords.longitude,
-            'Aktueller S24 Ultra GPS-Standort'
-          ),
-        () => saveSpot(coords.lat, coords.lng, 'Letzte bekannte Fahrzeugposition'),
+        (pos) => saveSpot(pos.coords.latitude, pos.coords.longitude, 'Aktueller GPS-Standort'),
+        () => saveSpot(coords.lat, coords.lng, 'Letzte bekannte Position'),
         { enableHighAccuracy: true, timeout: 4000 }
       );
     } else {
-      saveSpot(coords.lat, coords.lng, 'Letzte bekannte Fahrzeugposition');
+      saveSpot(coords.lat, coords.lng, 'Letzte bekannte Position');
     }
   };
 
@@ -1004,13 +741,12 @@ export function App() {
         ...old.vehicle,
         odometerKm: Math.max(old.vehicle.odometerKm, entry.odometerKm),
         defaultFuelPriceEur: entry.pricePerLiterEur,
-        // Reset manual tank override when logging a real full tank!
         manualTankLiters: entry.isFullTank ? null : old.vehicle.manualTankLiters,
         manualTankSyncOdometerKm: entry.isFullTank ? null : old.vehicle.manualTankSyncOdometerKm,
       },
       fuelEntries: [...old.fuelEntries, newEntry],
     }));
-    showToast(`50L-Tankbuch aktualisiert (${formatDeNumber(entry.liters, 1)} L)`);
+    showToast(`Tankung gespeichert (${formatDeNumber(entry.liters, 1)} L)`);
   };
 
   const handleSyncTankLiters = (liters: number | null) => {
@@ -1029,46 +765,11 @@ export function App() {
       ...old,
       fuelEntries: old.fuelEntries.filter((f) => f.id !== id),
     }));
-    showToast('Tankeintrag entfernt');
+    showToast('Eintrag gelöscht');
   };
 
   const handleUpdateVehicle = (patch: Partial<VehicleProfile>) => {
-    setDb((old) => ({
-      ...old,
-      vehicle: { ...old.vehicle, ...patch },
-    }));
-  };
-
-  const handleSaveQuickSetup = (e: React.FormEvent) => {
-    e.preventDefault();
-    const odo = Math.max(0, Math.round(parseFloat(setupOdo) || db.vehicle.odometerKm));
-    const baseConsumptionMap: Record<VehicleProfile['engineVariant'], number> = {
-      '1.0 MPI (59 kW / 80 PS)': 5.2,
-      '1.0 TSI (70 kW / 95 PS)': 5.1,
-      '1.0 TSI (81 kW / 110 PS)': 5.3,
-      '1.0 TSI DSG (81 kW / 110 PS)': 5.5,
-      '1.5 TSI DSG (110 kW / 150 PS)': 5.9,
-    };
-
-    setDb((old) => {
-      const base = setupClearDemo ? createCleanDatabase(old.vehicle) : old;
-      return {
-        ...base,
-        isDemoData: !setupClearDemo && old.isDemoData,
-        vehicle: {
-          ...base.vehicle,
-          odometerKm: odo,
-          engineVariant: setupEngine,
-          baselineConsumptionL100: baseConsumptionMap[setupEngine] ?? 5.3,
-          manualTankLiters: setupTankL,
-          manualTankSyncOdometerKm: odo,
-          hasCompletedOnboarding: true,
-        },
-      };
-    });
-    setQuickSetupOpen(false);
-    playCockpitTone('start');
-    showToast('Dein Škoda Fabia IV (50L) ist eingerichtet!');
+    setDb((old) => ({ ...old, vehicle: { ...old.vehicle, ...patch } }));
   };
 
   const handleMarkMaintenanceDone = (id: string) => {
@@ -1088,7 +789,7 @@ export function App() {
         };
       }),
     }));
-    showToast('Service-Eintrag als erledigt aktualisiert');
+    showToast('Service aktualisiert');
   };
 
   const handleSwapTireSet = (idToMount: string) => {
@@ -1101,7 +802,7 @@ export function App() {
           t.id === idToMount ? Math.round(old.vehicle.odometerKm) : t.mountedSinceOdometerKm,
       })),
     }));
-    showToast('Montierter Reifensatz gewechselt');
+    showToast('Reifensatz gewechselt');
   };
 
   const handleUpdateWheel = (
@@ -1115,13 +816,7 @@ export function App() {
       tires: old.tires.map((t) =>
         t.id !== tireId
           ? t
-          : {
-              ...t,
-              wheels: {
-                ...t.wheels,
-                [wheelKey]: { treadMm, pressureBar },
-              },
-            }
+          : { ...t, wheels: { ...t.wheels, [wheelKey]: { treadMm, pressureBar } } }
       ),
     }));
   };
@@ -1135,7 +830,7 @@ export function App() {
             savedAtIso: new Date().toISOString(),
             lat: currentCoordsRef.current.lat,
             lng: currentCoordsRef.current.lng,
-            addressHint: 'Manuell angelegter Parkplatz',
+            addressHint: 'Parkplatz',
             levelOrSpotNote: '',
             ticketExpiresAtIso: null,
             photoDataUrl: null,
@@ -1144,9 +839,15 @@ export function App() {
     }));
   };
 
+  const tabTitles: Record<TabId, string> = {
+    cockpit: 'Telematik',
+    fuel: '50L Tank',
+    trips: 'Fahrten',
+    vehicle: 'Fabia IV',
+  };
+
   return (
     <div className="app-shell">
-      {/* Toast Feedback */}
       {toastMsg && (
         <div className="toast-banner" role="status">
           <CheckCircle2 size={15} color="var(--emerald-bright)" />
@@ -1154,130 +855,20 @@ export function App() {
         </div>
       )}
 
-      {/* Mein Fabia IV Quick-Setup Modal */}
-      {quickSetupOpen && (
-        <div className="modal-overlay" role="dialog" aria-modal="true">
-          <form className="modal-dialog" onSubmit={handleSaveQuickSetup}>
-            <div className="panel-header" style={{ marginBottom: '10px' }}>
-              <div>
-                <span className="eyebrow">10-Sekunden Fahrzeug-Abgleich</span>
-                <h2 className="panel-title" style={{ fontSize: '1.14rem', marginTop: '2px' }}>
-                  Deinen Škoda Fabia IV (2023 · 50L) einrichten
-                </h2>
-              </div>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => setQuickSetupOpen(false)}
-              >
-                Schließen
-              </button>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div className="field">
-                <label htmlFor="setup-engine">Motorisierung deines 2023er Fabia IV</label>
-                <select
-                  id="setup-engine"
-                  className="input"
-                  value={setupEngine}
-                  onChange={(e) =>
-                    setSetupEngine(e.target.value as VehicleProfile['engineVariant'])
-                  }
-                >
-                  <option value="1.0 MPI (59 kW / 80 PS)">1.0 MPI (59 kW / 80 PS)</option>
-                  <option value="1.0 TSI (70 kW / 95 PS)">1.0 TSI (70 kW / 95 PS)</option>
-                  <option value="1.0 TSI (81 kW / 110 PS)">1.0 TSI (81 kW / 110 PS)</option>
-                  <option value="1.0 TSI DSG (81 kW / 110 PS)">1.0 TSI DSG (81 kW / 110 PS)</option>
-                  <option value="1.5 TSI DSG (110 kW / 150 PS)">1.5 TSI DSG (110 kW / 150 PS)</option>
-                </select>
-              </div>
-
-              <div className="field">
-                <label htmlFor="setup-odo">Aktueller Kilometerstand (km)</label>
-                <input
-                  id="setup-odo"
-                  type="number"
-                  min="0"
-                  step="1"
-                  className="input tabular"
-                  value={setupOdo}
-                  onChange={(e) => setSetupOdo(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="field">
-                <label htmlFor="setup-tank">
-                  Aktueller 50L-Tankinhalt laut Tankanzeige:{' '}
-                  <strong className="tabular" style={{ color: 'var(--emerald-bright)' }}>
-                    {formatDeNumber(setupTankL, 1)} L
-                  </strong>
-                </label>
-                <input
-                  id="setup-tank"
-                  type="range"
-                  min="2"
-                  max="50"
-                  step="0.5"
-                  className="range-slider"
-                  value={setupTankL}
-                  onChange={(e) => setSetupTankL(parseFloat(e.target.value))}
-                />
-              </div>
-
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  fontSize: '0.82rem',
-                  color: 'var(--text-secondary)',
-                  cursor: 'pointer',
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={setupClearDemo}
-                  onChange={(e) => setSetupClearDemo(e.target.checked)}
-                />
-                Beispiel-Fahrten löschen und mit leerem Fahrtenbuch starten
-              </label>
-
-              <button id="btn-save-quick-setup" type="submit" className="btn btn-primary">
-                Fabia speichern & starten
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Full-Screen Crash-Watch Emergency Modal */}
+      {/* Crash-Watch Emergency Modal */}
       {crashModalOpen && (
-        <div className="emergency-overlay" role="dialog" aria-modal="true">
-          <div className="emergency-dialog">
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: '10px',
-                marginBottom: '12px',
-              }}
-            >
+        <div className="modal-overlay" role="dialog" aria-modal="true">
+          <div className="modal-sheet emergency-sheet form-stack">
+            <div className="card-header" style={{ marginBottom: 0 }}>
               <div>
                 <span className="eyebrow" style={{ color: '#fda4af' }}>
-                  CRASH-WATCH AUFPRALL-ERKENNUNG (&ge; {db.vehicle.crashThresholdG} g)
+                  CRASH-WATCH (&ge; {db.vehicle.crashThresholdG} g)
                 </span>
-                <h2 style={{ margin: '2px 0 0', fontSize: '1.25rem', fontWeight: 800 }}>
-                  {crashCountdown > 0
-                    ? `Notfall-Bereitschaft in ${crashCountdown} s`
-                    : 'Notfall- & Rettungsdaten aktiv'}
+                <h2 className="card-title" style={{ fontSize: '1.2rem', marginTop: '2px' }}>
+                  {crashCountdown > 0 ? `Notfall in ${crashCountdown} s` : 'Notfalldaten aktiv'}
                 </h2>
               </div>
               <button
-                id="btn-cancel-crash"
                 type="button"
                 className="btn btn-sm"
                 onClick={() => setCrashModalOpen(false)}
@@ -1287,35 +878,16 @@ export function App() {
               </button>
             </div>
 
-            <div className="metrics-row" style={{ marginBottom: '12px' }}>
-              <div className="metric-box">
-                <span className="eyebrow">GPS-Unfallort (Offline)</span>
-                <div className="mono" style={{ fontSize: '0.92rem', fontWeight: 750 }}>
-                  {crashCoords.lat.toFixed(5)}, {crashCoords.lng.toFixed(5)}
-                </div>
-                <span className="metric-sub">
-                  Höhe: {Math.round(crashCoords.alt)} m ü. NN
-                </span>
-              </div>
-
-              <div className="metric-box">
-                <span className="eyebrow">Fahrzeug</span>
-                <div style={{ fontSize: '0.9rem', fontWeight: 720 }}>
-                  {db.vehicle.modelName} ({db.vehicle.buildYear})
-                </div>
-                <span className="metric-sub">
-                  {db.vehicle.licensePlate || 'Kein Kennz.'} · 50L Benzintank
-                </span>
+            <div className="stat-tile">
+              <span className="eyebrow">GPS-Standort</span>
+              <div className="mono" style={{ fontWeight: 740, marginTop: '2px' }}>
+                {crashCoords.lat.toFixed(5)}, {crashCoords.lng.toFixed(5)}
               </div>
             </div>
 
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
-              <a
-                href="tel:112"
-                className="btn btn-danger"
-                style={{ flex: 1, textDecoration: 'none' }}
-              >
-                <PhoneCall size={17} />
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <a href="tel:112" className="btn btn-danger" style={{ flex: 1, textDecoration: 'none' }}>
+                <PhoneCall size={16} />
                 112 Notruf
               </a>
               <a
@@ -1324,7 +896,7 @@ export function App() {
                 style={{ flex: 1, textDecoration: 'none' }}
               >
                 <PhoneCall size={16} />
-                ICE-Kontakt
+                Notfallkontakt
               </a>
             </div>
 
@@ -1333,128 +905,38 @@ export function App() {
         </div>
       )}
 
-      {/* Top Sticky AMOLED Header */}
-      <header className="top-bar">
-        <div className="brand-group">
-          <div className="brand-emblem" aria-hidden="true">
-            <Gauge size={18} />
-          </div>
-          <div style={{ minWidth: 0 }}>
-            <h1 className="brand-title">Telematik</h1>
-            <p className="brand-subtitle">
-              Fabia IV · {Math.round(db.vehicle.odometerKm).toLocaleString('de-DE')} km · ~
-              {fuelAnalytics.estimatedRemainingRangeKm} km Rest
+      {/* Minimal Header (Hidden automatically during pure AMOLED fullscreen driving) */}
+      {!live.isRecording && (
+        <header className="top-bar">
+          <div>
+            <h1 className="top-bar-title">{tabTitles[activeTab]}</h1>
+            <p className="top-bar-sub">
+              Škoda Fabia IV · {Math.round(db.vehicle.odometerKm).toLocaleString('de-DE')} km
             </p>
           </div>
-        </div>
+          <span className="chip chip-emerald">Offline</span>
+        </header>
+      )}
 
-        <div className="status-cluster">
-          {live.isRecording && (
-            <span className="chip chip-crimson">REC {Math.round(live.speedKmh)}</span>
-          )}
-          <span className="chip chip-emerald" title="100 % lokal ohne Cloud gespeichert">
-            <WifiOff size={12} />
-            Offline
-          </span>
-        </div>
-      </header>
-
-      {/* Active View */}
+      {/* Main Content */}
       <main className="main-content">
-        {/* Compact Non-Blocking First-Run Setup Banner when Demo Data is loaded */}
-        {db.isDemoData && !db.vehicle.hasCompletedOnboarding && (
-          <div
-            className="panel"
-            style={{
-              padding: '10px 13px',
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '8px',
-              borderColor: 'rgba(61, 242, 163, 0.3)',
-            }}
-          >
-            <div style={{ fontSize: '0.8rem', minWidth: 0 }}>
-              <strong>Beispiel-Daten aktiv</strong> – passe km-Stand & 50L-Tank an deinen Fabia an:
-            </div>
-            <div style={{ display: 'flex', gap: '6px' }}>
-              <button
-                id="btn-banner-setup"
-                type="button"
-                className="btn btn-sm btn-primary"
-                onClick={() => {
-                  setSetupOdo(String(Math.round(db.vehicle.odometerKm)));
-                  setSetupTankL(fuelAnalytics.estimatedRemainingLiters);
-                  setQuickSetupOpen(true);
-                }}
-              >
-                <Sliders size={14} />
-                Mein Fabia einrichten
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => handleUpdateVehicle({ hasCompletedOnboarding: true })}
-              >
-                Ausblenden
-              </button>
-            </div>
-          </div>
-        )}
-
         {activeTab === 'cockpit' && (
           <CockpitView
             live={live}
             vehicle={db.vehicle}
             fuelAnalytics={fuelAnalytics}
-            bestSprints={db.bestSprints ?? EMPTY_SPRINTS}
+            avgScore={avgScore}
             onStartTrip={(m) => startTrip(m, false)}
             onStopTrip={stopAndSaveTrip}
-            onSwitchSourceMode={(mode) => {
-              setLive((prev) => ({
-                ...prev,
-                sourceMode: mode,
-                speedKmh: mode === 'gps' ? 0 : prev.speedKmh,
-                gpsStatusText:
-                  mode === 'gps'
-                    ? 'S24 Ultra Live-GPS bereit'
-                    : 'Demo-Simulator bereit',
-              }));
-            }}
-            onSetCategory={(category) => setLive((prev) => ({ ...prev, category }))}
-            onSetSpeedLimit={(speedLimitKmh) =>
-              setLive((prev) => ({ ...prev, speedLimitKmh }))
-            }
             onCalibrateMount={handleCalibrateMount}
-            onResetSprints={handleResetSprints}
             onTriggerSimManeuver={(profile) => {
               simProfileRef.current = profile;
-              if (profile === 'sprint') {
-                sprintMarksRef.current = {
-                  zeroStartMs: Date.now(),
-                  sixtyStartMs: null,
-                  eightyStartMs: null,
-                  lastSpeedKmh: 0,
-                };
-                setLive((prev) => ({ ...prev, speedKmh: 0 }));
-              }
-              if (profile === 'stopped') {
-                standstillSecRef.current = 2;
-              }
+              if (profile === 'stopped') standstillSecRef.current = 2;
             }}
-            onAddManualMarker={handleAddManualMarker}
-            onQuickSaveParking={handleSaveCurrentParking}
-            onGoToFuel={() => setActiveTab('fuel')}
             onCancelAutoStop={() => {
               standstillSecRef.current = 0;
               simProfileRef.current = 'cruise';
               setLive((prev) => ({ ...prev, autoStopCountdownSec: null }));
-            }}
-            onTriggerCrashTest={() => {
-              setCrashCoords({ ...currentCoordsRef.current });
-              setCrashCountdown(15);
-              setCrashModalOpen(true);
             }}
           />
         )}
@@ -1463,7 +945,6 @@ export function App() {
           <FuelManagerView
             vehicle={db.vehicle}
             fuelEntries={db.fuelEntries}
-            trips={db.trips}
             analytics={fuelAnalytics}
             onAddFuelEntry={handleAddFuelEntry}
             onDeleteFuelEntry={handleDeleteFuelEntry}
@@ -1474,7 +955,6 @@ export function App() {
         {activeTab === 'trips' && (
           <TripsScoreView
             trips={db.trips}
-            fuelAnalytics={fuelAnalytics}
             onUpdateTripCategory={(id, category: TripCategory) =>
               setDb((old) => ({
                 ...old,
@@ -1488,17 +968,15 @@ export function App() {
               }))
             }
             onDeleteTrip={(id) => {
-              setDb((old) => ({
-                ...old,
-                trips: old.trips.filter((t) => t.id !== id),
-              }));
-              showToast('Fahrt aus Fahrtenbuch gelöscht');
+              setDb((old) => ({ ...old, trips: old.trips.filter((t) => t.id !== id) }));
+              showToast('Fahrt gelöscht');
             }}
           />
         )}
 
         {activeTab === 'vehicle' && (
           <VehicleServiceView
+            db={db}
             vehicle={db.vehicle}
             maintenance={db.maintenance}
             tires={db.tires}
@@ -1510,99 +988,70 @@ export function App() {
             onUpdateWheel={handleUpdateWheel}
             onUpdateParking={handleUpdateParking}
             onSaveCurrentGpsParking={handleSaveCurrentParking}
-          />
-        )}
-
-        {activeTab === 'safety' && (
-          <SafetyS24View
-            db={db}
-            canInstallPwa={installPrompt !== null}
-            onInstallPwa={() => {
-              if (installPrompt) {
-                void installPrompt.prompt();
-              }
-            }}
-            onUpdateVehicle={handleUpdateVehicle}
             onTriggerCrashSimulation={() => {
               setCrashCoords({ ...currentCoordsRef.current });
               setCrashCountdown(15);
               setCrashModalOpen(true);
             }}
-            onTestAutostartRoutine={() => {
-              setActiveTab('cockpit');
-              startTrip('simulation', true);
-            }}
-            onOpenQuickSetup={() => {
-              setSetupOdo(String(Math.round(db.vehicle.odometerKm)));
-              setSetupTankL(fuelAnalytics.estimatedRemainingLiters);
-              setQuickSetupOpen(true);
-            }}
             onImportDatabase={(imported) => {
               setDb(imported);
-              showToast('Offline-Backup erfolgreich geladen!');
+              showToast('Backup geladen');
             }}
             onResetCleanDatabase={() => {
               setDb(createCleanDatabase(db.vehicle));
-              showToast('Demo-Fahrten gelöscht – bereit für deinen Fabia!');
+              showToast('Beispieldaten geleert');
             }}
             onRestoreDemoDatabase={() => {
               setDb(createDemoDatabase());
-              showToast('Beispiel-Datensatz wiederhergestellt');
+              showToast('Beispieldaten geladen');
             }}
           />
         )}
       </main>
 
-      {/* Floating Frosted S24 Ultra Bottom Dock */}
-      <nav className="bottom-nav" aria-label="Hauptnavigation">
-        <div className="bottom-nav-inner">
-          <button
-            id="nav-cockpit"
-            type="button"
-            className={`nav-tab ${activeTab === 'cockpit' ? 'active' : ''}`}
-            onClick={() => setActiveTab('cockpit')}
-          >
-            <Gauge size={19} />
-            <span>Cockpit</span>
-          </button>
-          <button
-            id="nav-fuel"
-            type="button"
-            className={`nav-tab ${activeTab === 'fuel' ? 'active' : ''}`}
-            onClick={() => setActiveTab('fuel')}
-          >
-            <Fuel size={19} />
-            <span>50L Tank</span>
-          </button>
-          <button
-            id="nav-trips"
-            type="button"
-            className={`nav-tab ${activeTab === 'trips' ? 'active' : ''}`}
-            onClick={() => setActiveTab('trips')}
-          >
-            <Route size={19} />
-            <span>Fahrten</span>
-          </button>
-          <button
-            id="nav-vehicle"
-            type="button"
-            className={`nav-tab ${activeTab === 'vehicle' ? 'active' : ''}`}
-            onClick={() => setActiveTab('vehicle')}
-          >
-            <Car size={19} />
-            <span>Fabia</span>
-          </button>
-          <button
-            id="nav-safety"
-            type="button"
-            className={`nav-tab ${activeTab === 'safety' ? 'active' : ''}`}
-            onClick={() => setActiveTab('safety')}
-          >
-            <ShieldCheck size={19} />
-            <span>S24 & SOS</span>
-          </button>
-        </div>
-      </nav>
+      {/* Clean 4-Tab Bottom Navigation (Hidden during pure AMOLED driving mode) */}
+      {!live.isRecording && (
+        <nav className="bottom-nav" aria-label="Navigation">
+          <div className="bottom-nav-inner">
+            <button
+              id="nav-cockpit"
+              type="button"
+              className={`nav-tab ${activeTab === 'cockpit' ? 'active' : ''}`}
+              onClick={() => setActiveTab('cockpit')}
+            >
+              <Gauge size={20} />
+              <span>Fahren</span>
+            </button>
+            <button
+              id="nav-fuel"
+              type="button"
+              className={`nav-tab ${activeTab === 'fuel' ? 'active' : ''}`}
+              onClick={() => setActiveTab('fuel')}
+            >
+              <Fuel size={20} />
+              <span>50L Tank</span>
+            </button>
+            <button
+              id="nav-trips"
+              type="button"
+              className={`nav-tab ${activeTab === 'trips' ? 'active' : ''}`}
+              onClick={() => setActiveTab('trips')}
+            >
+              <Route size={20} />
+              <span>Fahrten</span>
+            </button>
+            <button
+              id="nav-vehicle"
+              type="button"
+              className={`nav-tab ${activeTab === 'vehicle' ? 'active' : ''}`}
+              onClick={() => setActiveTab('vehicle')}
+            >
+              <Car size={20} />
+              <span>Fabia</span>
+            </button>
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

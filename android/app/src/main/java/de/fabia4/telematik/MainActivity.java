@@ -15,11 +15,11 @@ public class MainActivity extends BridgeActivity {
 
         // Keep Galaxy S24 Ultra AMOLED cockpit awake while mounted in car holder
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        getWindow().getDecorView().setBackgroundColor(Color.parseColor("#05080C"));
+        getWindow().getDecorView().setBackgroundColor(Color.BLACK);
 
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
-            webView.setBackgroundColor(Color.parseColor("#05080C"));
+            webView.setBackgroundColor(Color.BLACK);
             webView.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
 
             WebSettings settings = webView.getSettings();
