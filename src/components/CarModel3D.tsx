@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { CarBodyTemplate, VehicleDimensionsMm, WheelFinish } from '../types';
+import { createGlbCar, type GlbCar } from './carGlb';
 
 interface CarModel3DProps {
   template: CarBodyTemplate;
@@ -1108,6 +1109,19 @@ function buildCarGroup(
   return group;
 }
 
+function disposeObject(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.geometry?.dispose();
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      mats.forEach((m) => {
+        if (m && 'map' in m && m.map) m.map.dispose();
+        m?.dispose();
+      });
+    }
+  });
+}
+
 export const CarModel3D: React.FC<CarModel3DProps> = ({
   template,
   paintColorHex,
@@ -1119,8 +1133,16 @@ export const CarModel3D: React.FC<CarModel3DProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const carGroupRef = useRef<THREE.Group | null>(null);
+  const glbCarRef = useRef<GlbCar | null>(null);
+  const floorRingMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
+  const statusRef = useRef<'loading' | 'ready' | 'fallback'>('loading');
 
   const effectiveGradient = paintGradientHex || '#38bdf8';
+  const paintRef = useRef({
+    color: paintColorHex,
+    gradient: effectiveGradient,
+    wheel: wheelFinish,
+  });
 
   useEffect(() => {
     const container = containerRef.current;
@@ -1130,8 +1152,8 @@ export const CarModel3D: React.FC<CarModel3DProps> = ({
     const scene = new THREE.Scene();
     sceneRef.current = scene;
 
-    const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 60);
-    camera.position.set(4.55, 1.72, 4.75);
+    const camera = new THREE.PerspectiveCamera(32, width / height, 0.1, 60);
+    camera.position.set(4.15, 1.58, 4.35);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -1143,7 +1165,7 @@ export const CarModel3D: React.FC<CarModel3DProps> = ({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.28;
+    renderer.toneMappingExposure = 1.12;
 
     const envMap = createStudioEnvMap(renderer);
     scene.environment = envMap;
@@ -1152,10 +1174,10 @@ export const CarModel3D: React.FC<CarModel3DProps> = ({
     container.appendChild(renderer.domElement);
 
     // Showroom Lighting Rig
-    const hemi = new THREE.HemisphereLight(0xf1f5f9, 0x0f172a, 0.9);
+    const hemi = new THREE.HemisphereLight(0xf1f5f9, 0x0f172a, 0.85);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
     keyLight.position.set(5.5, 8, 5.5);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.width = 1024;
@@ -1167,66 +1189,58 @@ export const CarModel3D: React.FC<CarModel3DProps> = ({
     rimLight.position.set(-6, 4.2, -5.5);
     scene.add(rimLight);
 
-    // Subtle Gradient Studio Turntable Floor + Glowing Outer Ring
+    // Seamless Radial-Fade Studio Turntable Floor + Glowing Accent Ring
     const floorCanvas = document.createElement('canvas');
     floorCanvas.width = 256;
     floorCanvas.height = 256;
     const fCtx = floorCanvas.getContext('2d');
     if (fCtx) {
-      const fg = fCtx.createRadialGradient(128, 128, 18, 128, 128, 128);
-      fg.addColorStop(0, '#202836');
-      fg.addColorStop(0.55, '#141923');
-      fg.addColorStop(1, '#0d1016');
+      const fg = fCtx.createRadialGradient(128, 128, 10, 128, 128, 128);
+      fg.addColorStop(0, 'rgba(34, 42, 56, 0.95)');
+      fg.addColorStop(0.45, 'rgba(20, 26, 36, 0.78)');
+      fg.addColorStop(0.75, 'rgba(13, 17, 24, 0.34)');
+      fg.addColorStop(1, 'rgba(13, 17, 24, 0)');
       fCtx.fillStyle = fg;
       fCtx.fillRect(0, 0, 256, 256);
     }
     const floorTex = new THREE.CanvasTexture(floorCanvas);
     floorTex.colorSpace = THREE.SRGBColorSpace;
 
-    const floor = new THREE.Mesh(
-      new THREE.CircleGeometry(4.6, 64),
-      new THREE.MeshStandardMaterial({
-        map: floorTex,
-        metalness: 0.48,
-        roughness: 0.42,
-      })
-    );
+    const floorGeo = new THREE.CircleGeometry(4.8, 64);
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: floorTex,
+      transparent: true,
+      metalness: 0.42,
+      roughness: 0.48,
+      depthWrite: false,
+    });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     scene.add(floor);
 
-    const floorRing = new THREE.Mesh(
-      new THREE.RingGeometry(2.88, 2.93, 96),
-      new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
-        transparent: true,
-        opacity: 0.22,
-        side: THREE.DoubleSide,
-      })
-    );
+    const floorRingGeo = new THREE.RingGeometry(2.72, 2.77, 96);
+    const floorRingMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(paintRef.current.gradient),
+      transparent: true,
+      opacity: 0.24,
+      side: THREE.DoubleSide,
+    });
+    floorRingMatRef.current = floorRingMat;
+    const floorRing = new THREE.Mesh(floorRingGeo, floorRingMat);
     floorRing.rotation.x = -Math.PI / 2;
     floorRing.position.y = 0.005;
     scene.add(floorRing);
-
-    const initialCar = buildCarGroup(
-      template,
-      paintColorHex,
-      effectiveGradient,
-      wheelFinish,
-      dimensionsMm
-    );
-    carGroupRef.current = initialCar;
-    scene.add(initialCar);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.07;
     controls.enablePan = false;
-    controls.minDistance = 3.8;
+    controls.minDistance = 3.5;
     controls.maxDistance = 8.4;
     controls.minPolarAngle = 0.35;
     controls.maxPolarAngle = Math.PI / 2 - 0.03;
-    controls.target.set(0, 0.62, 0);
+    controls.target.set(0, 0.58, 0);
     controls.autoRotate = true;
     controls.autoRotateSpeed = 0.72;
     controls.addEventListener('start', () => {
@@ -1256,50 +1270,109 @@ export const CarModel3D: React.FC<CarModel3DProps> = ({
       controls.dispose();
       envMap.dispose();
       floorTex.dispose();
-      renderer.dispose();
-      scene.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          obj.geometry?.dispose();
-          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          mats.forEach((m) => {
-            if (m && 'map' in m && m.map) m.map.dispose();
-            m?.dispose();
-          });
+      floorGeo.dispose();
+      floorMat.dispose();
+      floorRingGeo.dispose();
+      floorRingMat.dispose();
+      floorRingMatRef.current = null;
+      if (carGroupRef.current) {
+        scene.remove(carGroupRef.current);
+        if (glbCarRef.current) {
+          glbCarRef.current.dispose();
+          glbCarRef.current = null;
+        } else {
+          disposeObject(carGroupRef.current);
         }
-      });
+        carGroupRef.current = null;
+      }
+      sceneRef.current = null;
+      renderer.dispose();
     };
   // Re-create renderer only on mount/height change; car mesh swaps cleanly below
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [height]);
 
+  const dimsKey = JSON.stringify(dimensionsMm ?? null);
+
+  // Load the bundled PBR GLB for the body template (procedural model = offline singlefile fallback).
   useEffect(() => {
     const scene = sceneRef.current;
-    if (!scene) return;
+    if (!scene) return undefined;
+    let cancelled = false;
+    statusRef.current = 'loading';
 
-    if (carGroupRef.current) {
-      scene.remove(carGroupRef.current);
-      carGroupRef.current.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          obj.geometry?.dispose();
-          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          mats.forEach((m) => {
-            if (m && 'map' in m && m.map) m.map.dispose();
-            m?.dispose();
-          });
+    const disposeCurrent = () => {
+      if (carGroupRef.current) {
+        scene.remove(carGroupRef.current);
+        if (glbCarRef.current) {
+          glbCarRef.current.dispose();
+          glbCarRef.current = null;
+        } else {
+          disposeObject(carGroupRef.current);
         }
-      });
-    }
+        carGroupRef.current = null;
+      }
+    };
+    disposeCurrent();
 
-    const nextCar = buildCarGroup(
-      template,
-      paintColorHex,
-      effectiveGradient,
-      wheelFinish,
-      dimensionsMm
-    );
-    carGroupRef.current = nextCar;
-    scene.add(nextCar);
-  }, [template, paintColorHex, effectiveGradient, wheelFinish, dimensionsMm]);
+    const spec = getSpec(template, dimensionsMm);
+    createGlbCar(template, { length: spec.length, width: spec.width, height: spec.height })
+      .then((car) => {
+        if (cancelled) {
+          car.dispose();
+          return;
+        }
+        const p = paintRef.current;
+        car.setPaint(p.color, p.gradient);
+        car.setWheelFinish(p.wheel);
+        glbCarRef.current = car;
+        carGroupRef.current = car.group;
+        scene.add(car.group);
+        statusRef.current = 'ready';
+      })
+      .catch(() => {
+        if (cancelled) return;
+        const p = paintRef.current;
+        const fallback = buildCarGroup(template, p.color, p.gradient, p.wheel, dimensionsMm);
+        carGroupRef.current = fallback;
+        scene.add(fallback);
+        statusRef.current = 'fallback';
+      });
+
+    return () => {
+      cancelled = true;
+      disposeCurrent();
+    };
+  // dimsKey stands in for the dimensionsMm object identity
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [template, dimsKey, height]);
+
+  // Live paint / gradient / rim updates (instant shader uniforms for GLB; rebuild for fallback).
+  useEffect(() => {
+    paintRef.current = {
+      color: paintColorHex,
+      gradient: effectiveGradient,
+      wheel: wheelFinish,
+    };
+    if (floorRingMatRef.current) {
+      floorRingMatRef.current.color.set(effectiveGradient);
+    }
+    if (glbCarRef.current) {
+      glbCarRef.current.setPaint(paintColorHex, effectiveGradient);
+      glbCarRef.current.setWheelFinish(wheelFinish);
+      return;
+    }
+    const scene = sceneRef.current;
+    if (scene && statusRef.current === 'fallback' && carGroupRef.current) {
+      scene.remove(carGroupRef.current);
+      disposeObject(carGroupRef.current);
+      const next = buildCarGroup(template, paintColorHex, effectiveGradient, wheelFinish, dimensionsMm);
+      carGroupRef.current = next;
+      scene.add(next);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paintColorHex, effectiveGradient, wheelFinish]);
+
 
   return (
     <div style={{ position: 'relative', width: '100%', height: `${height}px` }}>

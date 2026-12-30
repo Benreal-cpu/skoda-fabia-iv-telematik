@@ -1,10 +1,15 @@
-const CACHE_NAME = 'telematik-offline-v5';
+const CACHE_NAME = 'telematik-offline-v6';
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './favicon.svg',
-  './vehicles-db.json'
+  './vehicles-db.json',
+  './models/car-hatchback.glb',
+  './models/car-combi.glb',
+  './models/car-sedan.glb',
+  './models/car-suv.glb',
+  './models/car-coupe.glb'
 ];
 
 self.addEventListener('install', (event) => {

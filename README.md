@@ -1,17 +1,18 @@
-# Telematik v3.0.0 · Intelligent Offline Edition
+# Telematik v3.1.0 · Showroom 3D & Intelligent Offline Edition
 
 100 % lokale, datenschutzfreundliche **Offline-Telematik-App** (ohne Cloud, ohne Account, ohne OBD-Adapter) für dein **Samsung Galaxy S24 Ultra** – vorkonfiguriert für den **Škoda Fabia IV (2023, 50-Liter-Tank)** und universell für jedes Auto.
 
 ---
 
-## Highlights & Funktionen (v3.0.0)
+## Highlights & Funktionen (v3.1.0)
 
-1. **Live-Fahrzeugdaten aus dem Internet & FIN/VIN-Decoder**
+1. **Hochwertige 3D-Fahrzeugmodelle (Offline PBR GLB, ~20.000 Dreiecke je Modell)**
+   - Fünf eigenständige, detaillierte 3D-Karosserien direkt offline in der App integriert: **Kleinwagen (Hatchback)**, **Kombi (Shooting Brake)**, **Limousine**, **SUV** und **Coupé** (CC0-Lizenz, 2K-PBR-Normal-/Roughness-Maps).
+   - Live-Shader für **echten Zweifarb-Metallic-Verlauf** (`Aurora`, `Obsidian`, `Sunset`, `Electric`, `Titanium` + 2 eigene Farbpicker), **lackmaskierten Klarlack** (Reifen, Scheiben und Kühlergrill bleiben realistisch getrennt) und umschaltbare **Felgen-Finishes** (`Silber`, `Anthrazit`, `Schwarz`).
+   - Übernimmt bei Online-Import automatisch echte **Fahrzeugmaße (`mm`)** und bietet eine 360°-Studio-Drehbühne mit weichem Bodenverlauf.
+2. **Live-Fahrzeugdaten aus dem Internet & FIN/VIN-Decoder**
    - Suche direkt in der Einrichtung oder unter **Auto → Fahrzeug wählen** live auf **Wikipedia (DE)** nach echten Maßen (`Länge × Breite × Höhe × Radstand`), Motoren, Kraftstoff und Verbrauchshinweisen.
    - Zusätzlich: **17-stelliger FIN/VIN-Abruf** über die öffentliche **NHTSA-Datenbank** sowie der eingebaute Offline-Katalog (22 Modelle, einmalig aktualisierbar).
-2. **Neues Studio-3D-Fahrzeugmodell mit Farbverläufen (Three.js)**
-   - Komplett neu aufgebautes, parametrisches 3D-Fahrzeug mit **tapered Nose/Tail, Tumblehome-Glaskuppel, Studio-Softbox-Reflektionen (PMREM)**, zweifarbigem Metallic-Farbverlauf (`Aurora`, `Obsidian`, `Sunset`, `Electric`, `Titanium` + 2 eigene Farbpicker), LED-Matrix-Tagfahrlicht, durchgehendem LED-Leuchtband, Doppel-Auspuff, gekrümmten Reifen und **10-Speichen-Turbinenfelgen mit farbigen Bremssätteln**.
-   - Übernimmt bei Online-Import automatisch echte **Fahrzeugmaße (`mm`)**!
 3. **3D-Telemetrie-Punktwolke nach jeder Fahrt**
    - Am Ende jeder gültigen Fahrt (und jederzeit im Tab **Fahrten**) erstellt Telematik automatisch eine **interaktive, drehbare 3D-Punktwolke** aus deinen echten GPS-, Höhen- und G-Daten – umschaltbar zwischen **`Tempo`**, **`G-Kraft`** und **`Höhe`**, inklusive Bodenprojektion und Leucht-Markern für Start, Ziel, Stopps & Bremsmanöver.
 4. **Selbstlernende Karte & Grüne-Welle-Optimierer (`Karte`)**
