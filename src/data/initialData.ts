@@ -22,14 +22,22 @@ export const BODY_TEMPLATES = [
 ] as const;
 
 export const PAINT_PRESETS = [
-  { name: 'Graphite-Grau', hex: '#4b5563' },
-  { name: 'Black-Magic', hex: '#14171d' },
-  { name: 'Moon-Weiß', hex: '#e5e7eb' },
-  { name: 'Race-Blau', hex: '#1d4ed8' },
-  { name: 'Velvet-Rot', hex: '#b91c1c' },
-  { name: 'Racing-Grün', hex: '#15803d' },
-  { name: 'Silber', hex: '#94a3b8' },
-  { name: 'Phoenix-Orange', hex: '#ea580c' },
+  { name: 'Graphite-Grau', hex: '#4b5563', grad: '#0ea5e9' },
+  { name: 'Black-Magic', hex: '#14171d', grad: '#10b981' },
+  { name: 'Moon-Weiß', hex: '#e5e7eb', grad: '#60a5fa' },
+  { name: 'Race-Blau', hex: '#1d4ed8', grad: '#06b6d4' },
+  { name: 'Velvet-Rot', hex: '#b91c1c', grad: '#f59e0b' },
+  { name: 'Racing-Grün', hex: '#15803d', grad: '#06b6d4' },
+  { name: 'Silber', hex: '#94a3b8', grad: '#38bdf8' },
+  { name: 'Phoenix-Orange', hex: '#ea580c', grad: '#ec4899' },
+] as const;
+
+export const GRADIENT_PRESETS = [
+  { name: 'Aurora', primary: '#0f766e', secondary: '#38bdf8' },
+  { name: 'Obsidian', primary: '#1e293b', secondary: '#10b981' },
+  { name: 'Sunset', primary: '#be123c', secondary: '#f59e0b' },
+  { name: 'Electric', primary: '#1d4ed8', secondary: '#a855f7' },
+  { name: 'Titanium', primary: '#64748b', secondary: '#e2e8f0' },
 ] as const;
 
 export function loadVehicleCatalog(): VehicleCatalog {
@@ -202,7 +210,9 @@ export function createEmptyDatabase(): AppDatabase {
     hsnTsn: '',
     bodyTemplate: defaultPreset.bodyTemplate,
     paintColorHex: defaultPreset.defaultColorHex,
+    paintGradientHex: '#0ea5e9',
     wheelFinish: 'anthracite',
+    dataSourceLabel: 'lokal',
     colorCode: '',
     oilSpec: defaultPreset.oilSpec,
     insurancePolicy: '',
@@ -222,7 +232,7 @@ export function createEmptyDatabase(): AppDatabase {
   };
 
   return {
-    version: 2,
+    version: 3,
     hasCompletedSetup: false,
     vehicle,
     trips: [],
@@ -236,5 +246,6 @@ export function createEmptyDatabase(): AppDatabase {
     ),
     tires: buildTiresFromPreset(defaultPreset, 0),
     parking: null,
+    placeOverrides: [],
   };
 }

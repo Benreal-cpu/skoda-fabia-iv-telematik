@@ -4,6 +4,7 @@ import {
   Check,
   Clock,
   Download,
+  Globe,
   MapPin,
   Navigation,
   PhoneCall,
@@ -28,9 +29,15 @@ import type {
 } from '../types';
 import {
   BODY_TEMPLATES,
+  GRADIENT_PRESETS,
   PAINT_PRESETS,
   refreshVehicleCatalogOnline,
 } from '../data/initialData';
+import {
+  fetchVehicleDetailsOnline,
+  searchVehiclesOnline,
+} from '../utils/vehicleApi';
+import type { OnlineVehicleHit } from '../utils/vehicleApi';
 import {
   computeBearingDeg,
   formatCompassDirection,
@@ -187,7 +194,37 @@ export const VehicleServiceView: React.FC<VehicleServiceViewProps> = ({
   const [catalogQuery, setCatalogQuery] = useState('');
   const [isRefreshingCatalog, setIsRefreshingCatalog] = useState(false);
   const [catalogMsg, setCatalogMsg] = useState<string | null>(null);
+  const [catalogMode, setCatalogMode] = useState<'online' | 'local'>('online');
+  const [onlineHits, setOnlineHits] = useState<OnlineVehicleHit[]>([]);
+  const [isSearchingOnline, setIsSearchingOnline] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+
+  const handleOnlineSearch = async () => {
+    if (catalogQuery.trim().length < 2) return;
+    setIsSearchingOnline(true);
+    setCatalogMsg(null);
+    try {
+      const hits = await searchVehiclesOnline(catalogQuery);
+      setOnlineHits(hits);
+      if (hits.length === 0) setCatalogMsg('Keine Online-Treffer – probiere Offline-Tabelle.');
+    } catch {
+      setCatalogMsg('Offline oder nicht erreichbar.');
+    }
+    setIsSearchingOnline(false);
+  };
+
+  const handleLoadOnlineHit = async (hit: OnlineVehicleHit) => {
+    setIsSearchingOnline(true);
+    setCatalogMsg(`Lade ${hit.pageTitle}…`);
+    try {
+      const detail = await fetchVehicleDetailsOnline(hit.pageTitle);
+      onApplyPreset(detail.preset);
+      setCatalogModalOpen(false);
+    } catch {
+      setCatalogMsg('Modellseite konnte nicht geladen werden.');
+    }
+    setIsSearchingOnline(false);
+  };
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 15000);
@@ -297,8 +334,10 @@ export const VehicleServiceView: React.FC<VehicleServiceViewProps> = ({
             <CarModel3D
               template={vehicle.bodyTemplate}
               paintColorHex={vehicle.paintColorHex}
+              paintGradientHex={vehicle.paintGradientHex}
               wheelFinish={vehicle.wheelFinish}
-              height={240}
+              dimensionsMm={vehicle.dimensionsMm}
+              height={255}
             />
 
             <div
@@ -316,6 +355,13 @@ export const VehicleServiceView: React.FC<VehicleServiceViewProps> = ({
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-2)' }}>
                   {vehicle.buildYear} · {vehicle.engineVariant || vehicle.fuelType}
                 </div>
+                {vehicle.dimensionsMm?.lengthMm && (
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-3)' }} className="tabular">
+                    {vehicle.dimensionsMm.lengthMm} × {vehicle.dimensionsMm.widthMm ?? '—'} ×{' '}
+                    {vehicle.dimensionsMm.heightMm ?? '—'} mm
+                    {vehicle.dataSourceLabel ? ` · ${vehicle.dataSourceLabel}` : ''}
+                  </div>
+                )}
               </div>
               <span className="chip chip-ok tabular">
                 {Math.round(vehicle.odometerKm).toLocaleString('de-DE')} km
@@ -341,7 +387,37 @@ export const VehicleServiceView: React.FC<VehicleServiceViewProps> = ({
             </div>
 
             <div className="field">
-              <label>Lackfarbe</label>
+              <label>Farbverlauf-Presets</label>
+              <div className="pill-scroll">
+                {GRADIENT_PRESETS.map((gp) => (
+                  <button
+                    key={gp.name}
+                    type="button"
+                    className="pill-btn"
+                    style={{
+                      background: `linear-gradient(135deg, ${gp.primary} 0%, ${gp.secondary} 100%)`,
+                      color: '#fff',
+                      borderColor:
+                        vehicle.paintColorHex === gp.primary &&
+                        vehicle.paintGradientHex === gp.secondary
+                          ? '#fff'
+                          : 'transparent',
+                    }}
+                    onClick={() =>
+                      onUpdateVehicle({
+                        paintColorHex: gp.primary,
+                        paintGradientHex: gp.secondary,
+                      })
+                    }
+                  >
+                    {gp.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="field">
+              <label>Lack &amp; Verlauf-Akzent</label>
               <div className="swatch-row">
                 {PAINT_PRESETS.map((c) => (
                   <button
@@ -352,18 +428,35 @@ export const VehicleServiceView: React.FC<VehicleServiceViewProps> = ({
                     className={`swatch-dot ${
                       vehicle.paintColorHex.toLowerCase() === c.hex.toLowerCase() ? 'active' : ''
                     }`}
-                    style={{ background: c.hex }}
-                    onClick={() => onUpdateVehicle({ paintColorHex: c.hex })}
+                    style={{ background: `linear-gradient(135deg, ${c.hex} 0%, ${c.grad} 100%)` }}
+                    onClick={() =>
+                      onUpdateVehicle({ paintColorHex: c.hex, paintGradientHex: c.grad })
+                    }
                   />
                 ))}
                 <input
                   type="color"
-                  aria-label="Eigene Farbe wählen"
+                  aria-label="Grundfarbe wählen"
                   value={vehicle.paintColorHex}
                   onChange={(e) => onUpdateVehicle({ paintColorHex: e.target.value })}
                   style={{
-                    width: '30px',
-                    height: '30px',
+                    width: '28px',
+                    height: '28px',
+                    padding: 0,
+                    border: '1px solid var(--border-strong)',
+                    borderRadius: '50%',
+                    background: 'transparent',
+                    cursor: 'pointer',
+                  }}
+                />
+                <input
+                  type="color"
+                  aria-label="Verlaufsfarbe wählen"
+                  value={vehicle.paintGradientHex}
+                  onChange={(e) => onUpdateVehicle({ paintGradientHex: e.target.value })}
+                  style={{
+                    width: '28px',
+                    height: '28px',
                     padding: 0,
                     border: '1px solid var(--border-strong)',
                     borderRadius: '50%',
@@ -1189,23 +1282,61 @@ export const VehicleServiceView: React.FC<VehicleServiceViewProps> = ({
               </button>
             </div>
 
+            <div style={{ display: 'flex', gap: '6px' }}>
+              <button
+                type="button"
+                className={`pill-btn ${catalogMode === 'online' ? 'active' : ''}`}
+                style={{ flex: 1 }}
+                onClick={() => setCatalogMode('online')}
+              >
+                Internet-Suche
+              </button>
+              <button
+                type="button"
+                className={`pill-btn ${catalogMode === 'local' ? 'active' : ''}`}
+                style={{ flex: 1 }}
+                onClick={() => setCatalogMode('local')}
+              >
+                Offline ({catalog.vehicles.length})
+              </button>
+            </div>
+
             <div style={{ display: 'flex', gap: '8px' }}>
               <input
                 className="input"
                 type="search"
-                placeholder="Suchen (z. B. Fabia, Golf, BMW…)"
+                placeholder={
+                  catalogMode === 'online'
+                    ? 'z. B. Škoda Fabia IV, Audi A3 8Y…'
+                    : 'Suchen (z. B. Fabia, Golf, BMW…)'
+                }
                 value={catalogQuery}
                 onChange={(e) => setCatalogQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && catalogMode === 'online') void handleOnlineSearch();
+                }}
               />
-              <button
-                type="button"
-                className="btn btn-sm"
-                style={{ minHeight: '44px', flexShrink: 0 }}
-                disabled={isRefreshingCatalog}
-                onClick={() => void handleRefreshCatalog()}
-              >
-                <RefreshCw size={15} />
-              </button>
+              {catalogMode === 'online' ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  style={{ minHeight: '44px', flexShrink: 0 }}
+                  disabled={isSearchingOnline}
+                  onClick={() => void handleOnlineSearch()}
+                >
+                  <Globe size={15} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ minHeight: '44px', flexShrink: 0 }}
+                  disabled={isRefreshingCatalog}
+                  onClick={() => void handleRefreshCatalog()}
+                >
+                  <RefreshCw size={15} className={isRefreshingCatalog ? 'spin' : undefined} />
+                </button>
+              )}
             </div>
 
             {catalogMsg && (
@@ -1216,39 +1347,91 @@ export const VehicleServiceView: React.FC<VehicleServiceViewProps> = ({
 
             <div
               className="list-stack"
-              style={{ maxHeight: '52vh', overflowY: 'auto', paddingRight: '4px' }}
+              style={{ maxHeight: '48vh', overflowY: 'auto', paddingRight: '4px' }}
             >
-              {filteredCatalog.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  className="list-row list-row-tap"
-                  style={{
-                    background: 'transparent',
-                    border: 'none',
-                    borderBottom: '1px solid var(--border)',
-                    width: '100%',
-                    textAlign: 'left',
-                  }}
-                  onClick={() => {
-                    onApplyPreset(preset);
-                    setCatalogModalOpen(false);
-                  }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 660, fontSize: '0.92rem' }}>
-                      {preset.make} {preset.model}
-                    </div>
-                    <div style={{ fontSize: '0.76rem', color: 'var(--text-2)' }}>
-                      {preset.engine} · {preset.tankCapacityLiters} L Tank · {preset.years}
-                    </div>
-                  </div>
-                  <span className="chip">{preset.fuelType}</span>
-                </button>
-              ))}
-              {filteredCatalog.length === 0 && (
+              {catalogMode === 'online'
+                ? onlineHits.map((hit) => (
+                    <button
+                      key={hit.pageTitle}
+                      type="button"
+                      className="list-row list-row-tap"
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        borderBottom: '1px solid var(--border)',
+                        width: '100%',
+                        textAlign: 'left',
+                      }}
+                      onClick={() => void handleLoadOnlineHit(hit)}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                        {hit.thumbnailUrl && (
+                          <img
+                            src={hit.thumbnailUrl}
+                            alt=""
+                            style={{
+                              width: '48px',
+                              height: '36px',
+                              borderRadius: '7px',
+                              objectFit: 'cover',
+                              flexShrink: 0,
+                            }}
+                          />
+                        )}
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 660, fontSize: '0.9rem' }}>{hit.pageTitle}</div>
+                          <div
+                            style={{
+                              fontSize: '0.72rem',
+                              color: 'var(--text-2)',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {hit.snippet}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="chip chip-ok">Laden</span>
+                    </button>
+                  ))
+                : filteredCatalog.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className="list-row list-row-tap"
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        borderBottom: '1px solid var(--border)',
+                        width: '100%',
+                        textAlign: 'left',
+                      }}
+                      onClick={() => {
+                        onApplyPreset(preset);
+                        setCatalogModalOpen(false);
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 660, fontSize: '0.92rem' }}>
+                          {preset.make} {preset.model}
+                        </div>
+                        <div style={{ fontSize: '0.76rem', color: 'var(--text-2)' }}>
+                          {preset.engine} · {preset.tankCapacityLiters} L Tank · {preset.years}
+                        </div>
+                      </div>
+                      <span className="chip">{preset.fuelType}</span>
+                    </button>
+                  ))}
+              {catalogMode === 'local' && filteredCatalog.length === 0 && (
                 <div className="empty-state">
-                  <p>Kein Modell gefunden – passe Daten unter Einstellungen manuell an.</p>
+                  <p>Kein Modell gefunden – nutze die Internet-Suche oder Einstellungen.</p>
+                </div>
+              )}
+              {catalogMode === 'online' && onlineHits.length === 0 && !isSearchingOnline && (
+                <div className="empty-state" style={{ padding: '18px 8px' }}>
+                  <p>Gib oben dein Modell ein (z. B. „Opel Corsa F“ oder „Skoda Fabia IV“).</p>
                 </div>
               )}
             </div>

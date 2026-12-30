@@ -1,4 +1,4 @@
-export type TabId = 'cockpit' | 'fuel' | 'trips' | 'vehicle';
+export type TabId = 'cockpit' | 'fuel' | 'trips' | 'map' | 'vehicle';
 
 export type TripCategory = 'Privat' | 'Arbeitsweg' | 'Dienstlich' | 'Urlaub';
 
@@ -22,6 +22,8 @@ export interface RoutePoint {
   gLong: number;
   gLat: number;
   timestampOffsetSec: number;
+  headingDeg?: number;
+  accuracyM?: number;
 }
 
 export interface TelemetryEvent {
@@ -134,6 +136,13 @@ export interface ParkingSpot {
   photoDataUrl: string | null;
 }
 
+export interface VehicleDimensionsMm {
+  lengthMm?: number;
+  widthMm?: number;
+  heightMm?: number;
+  wheelbaseMm?: number;
+}
+
 export interface VehiclePreset {
   id: string;
   make: string;
@@ -155,6 +164,10 @@ export interface VehiclePreset {
   oilIntervalMonths: number;
   bodyTemplate: CarBodyTemplate;
   defaultColorHex: string;
+  gradientColorHex?: string;
+  dimensionsMm?: VehicleDimensionsMm;
+  photoUrl?: string | null;
+  source?: 'lokal' | 'wikipedia' | 'nhtsa';
 }
 
 export interface VehicleCatalog {
@@ -179,7 +192,11 @@ export interface VehicleProfile {
   hsnTsn: string;
   bodyTemplate: CarBodyTemplate;
   paintColorHex: string;
+  paintGradientHex: string;
   wheelFinish: WheelFinish;
+  dimensionsMm?: VehicleDimensionsMm;
+  photoUrl?: string | null;
+  dataSourceLabel?: string;
   colorCode: string;
   oilSpec: string;
   insurancePolicy: string;
@@ -198,6 +215,118 @@ export interface VehicleProfile {
   manualTankSyncOdometerKm: number | null;
 }
 
+export type PlaceKind = 'home' | 'work' | 'other';
+
+export interface PlaceOverride {
+  lat: number;
+  lng: number;
+  label: string;
+  kind: PlaceKind;
+}
+
+export interface LearnedPlace {
+  id: string;
+  lat: number;
+  lng: number;
+  label: string;
+  kind: PlaceKind;
+  confidence: number;
+  visits: number;
+  morningStarts: number;
+  morningEnds: number;
+  eveningStarts: number;
+  eveningEnds: number;
+}
+
+export interface TrafficLightSlotStat {
+  slotIndex: number; // 0..47 (30-min buckets)
+  label: string;
+  redCount: number;
+  greenCount: number;
+  greenPct: number;
+  avgWaitSec: number;
+}
+
+export interface LearnedTrafficLight {
+  id: string;
+  lat: number;
+  lng: number;
+  kind: 'ampel' | 'stopp';
+  redCount: number;
+  greenCount: number;
+  totalPasses: number;
+  avgWaitSec: number;
+  maxWaitSec: number;
+  overallGreenPct: number;
+  slotStats: TrafficLightSlotStat[];
+  lastSeenIso: string;
+}
+
+export interface LearnedCurve {
+  id: string;
+  lat: number;
+  lng: number;
+  direction: 'Links' | 'Rechts';
+  severity: 'leicht' | 'mittel' | 'scharf';
+  avgAngleDeg: number;
+  avgSpeedKmh: number;
+  peakLatG: number;
+  occurrences: number;
+}
+
+export interface LearnedBrakeZone {
+  id: string;
+  lat: number;
+  lng: number;
+  occurrences: number;
+  avgDecelG: number;
+  avgSpeedKmh: number;
+}
+
+export interface DepartureSlotStat {
+  slotIndex: number; // 0..47 (30-min buckets)
+  minuteOfDay: number;
+  label: string;
+  tripCount: number;
+  weightedSamples: number;
+  avgDurationMin: number;
+  avgStops: number;
+  greenWavePct: number;
+  avgConsumptionL100: number;
+  score: number; // 0..100 composite quality
+}
+
+export interface LearnedCorridor {
+  id: string;
+  fromPlaceId: string;
+  toPlaceId: string;
+  label: string;
+  isCommute: boolean;
+  tripIds: string[];
+  tripCount: number;
+  avgDistanceKm: number;
+  avgDurationMin: number;
+  avgStops: number;
+  avgGreenWavePct: number;
+  weekdayCount: number;
+  representativeRoute: RoutePoint[];
+  departureSlots: DepartureSlotStat[];
+  bestSlot: DepartureSlotStat | null;
+  worstSlot: DepartureSlotStat | null;
+  confidenceLabel: 'Niedrig' | 'Mittel' | 'Hoch' | 'Aufbau';
+}
+
+export interface LearnedMapSnapshot {
+  places: LearnedPlace[];
+  trafficLights: LearnedTrafficLight[];
+  curves: LearnedCurve[];
+  brakeZones: LearnedBrakeZone[];
+  corridors: LearnedCorridor[];
+  analyzedTripCount: number;
+  analyzedPointCount: number;
+  totalLearnedFeatures: number;
+}
+
 export interface AppDatabase {
   version: number;
   hasCompletedSetup: boolean;
@@ -207,4 +336,5 @@ export interface AppDatabase {
   maintenance: MaintenanceItem[];
   tires: TireSet[];
   parking: ParkingSpot | null;
+  placeOverrides: PlaceOverride[];
 }

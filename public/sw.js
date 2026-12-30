@@ -1,4 +1,4 @@
-const CACHE_NAME = 'telematik-offline-v4';
+const CACHE_NAME = 'telematik-offline-v5';
 const CORE_ASSETS = [
   './',
   './index.html',

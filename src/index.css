@@ -127,6 +127,14 @@ button {
   padding: 20px;
 }
 
+.hero-gradient-card {
+  background:
+    radial-gradient(ellipse at 12% 0%, rgba(16, 185, 129, 0.14) 0%, transparent 55%),
+    radial-gradient(ellipse at 92% 100%, rgba(56, 189, 248, 0.12) 0%, transparent 55%),
+    var(--surface);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
 .card-header {
   display: flex;
   align-items: flex-start;
@@ -409,10 +417,10 @@ button {
 }
 
 .btn-primary {
-  background: var(--accent);
+  background: linear-gradient(135deg, #10b981 0%, #0ea5e9 100%);
   border-color: transparent;
-  color: #041b12;
-  font-weight: 700;
+  color: #031510;
+  font-weight: 720;
 }
 
 .btn-danger {
@@ -551,12 +559,12 @@ button {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .swatch-dot {
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   border: 2px solid transparent;
   padding: 0;
@@ -715,21 +723,21 @@ select.input {
   max-width: 560px;
   margin: 0 auto;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
 }
 
 .nav-tab {
   border: none;
   background: transparent;
   color: var(--text-3);
-  padding: 7px 4px;
+  padding: 7px 2px;
   border-radius: 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  font-size: 0.7rem;
+  gap: 3px;
+  font-size: 0.68rem;
   font-weight: 600;
   transition: color 150ms ease;
 }

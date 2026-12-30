@@ -27,6 +27,7 @@ export function loadDatabase(): AppDatabase {
         ...base.vehicle,
         ...parsed.vehicle,
       },
+      placeOverrides: Array.isArray(parsed.placeOverrides) ? parsed.placeOverrides : [],
     };
   } catch {
     return createEmptyDatabase();

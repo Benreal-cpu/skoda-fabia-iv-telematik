@@ -266,8 +266,10 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
         <CarModel3D
           template={vehicle.bodyTemplate}
           paintColorHex={vehicle.paintColorHex}
+          paintGradientHex={vehicle.paintGradientHex}
           wheelFinish={vehicle.wheelFinish}
-          height={235}
+          dimensionsMm={vehicle.dimensionsMm}
+          height={255}
         />
         <div
           style={{

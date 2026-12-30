@@ -3,15 +3,18 @@ import {
   Gauge,
   Fuel,
   Route,
+  MapPin,
   Car,
   PhoneCall,
   XCircle,
   CheckCircle2,
+  X,
 } from 'lucide-react';
 import type {
   AppDatabase,
   FuelEntry,
   ParkingSpot,
+  PlaceOverride,
   RoutePoint,
   TabId,
   TelemetryEvent,
@@ -34,6 +37,7 @@ import {
   saveDatabase,
   setNativeKeepScreenOn,
 } from './utils/telemetry';
+import { analyzeLearnedMap, detectTripCurves, detectTripStops } from './utils/intelligence';
 import {
   buildMaintenanceFromVehicle,
   buildTiresFromPreset,
@@ -48,6 +52,8 @@ import type {
 } from './components/CockpitView';
 import { FuelManagerView } from './components/FuelManagerView';
 import { TripsScoreView } from './components/TripsScoreView';
+import { IntelligenceMapView } from './components/IntelligenceMapView';
+import { TripPointCloud3D } from './components/TripPointCloud3D';
 import { RescueCardSvg, VehicleServiceView } from './components/VehicleServiceView';
 import { OnboardingView } from './components/OnboardingView';
 
@@ -59,6 +65,7 @@ export function App() {
     return params.get('tab') === 'fuel' ? 'fuel' : 'cockpit';
   });
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [postTripSummary, setPostTripSummary] = useState<TripRecord | null>(null);
 
   // Crash-Watch modal state
   const [crashModalOpen, setCrashModalOpen] = useState(false);
@@ -155,6 +162,12 @@ export function App() {
       scored.reduce((s, t) => s + (t.score.overall ?? 0), 0) / scored.length
     );
   }, [db.trips]);
+
+  // On-device learning engine: discovers places, traffic lights, curves & green-wave times
+  const learnedMap = useMemo(
+    () => analyzeLearnedMap(db.trips, db.placeOverrides),
+    [db.trips, db.placeOverrides]
+  );
 
   // Screen Wake Lock + Native Android FLAG_KEEP_SCREEN_ON
   const acquireWakeLock = useCallback(async () => {
@@ -311,12 +324,31 @@ export function App() {
     );
     const score = calculateTripScore(pts, evs, rawDistKm, snap.elapsedSec);
 
+    // Check learned places to auto-label commute trips ("Zuhause → Arbeit")
+    let autoCategory: TripCategory = 'Privat';
+    let startLbl = snap.sourceMode === 'simulation' ? 'Test-Fahrt' : 'Startpunkt';
+    let endLbl = snap.sourceMode === 'simulation' ? 'Ziel (Test)' : 'Parkposition';
+    if (pts.length >= 2 && learnedMap.places.length > 0) {
+      const findNearest = (lat: number, lng: number) =>
+        learnedMap.places.find((p) => haversineKm(p.lat, p.lng, lat, lng) * 1000 <= 220) ?? null;
+      const startP = findNearest(pts[0].lat, pts[0].lng);
+      const endP = findNearest(pts[pts.length - 1].lat, pts[pts.length - 1].lng);
+      if (startP) startLbl = startP.label;
+      if (endP) endLbl = endP.label;
+      if (
+        (startP?.kind === 'home' && endP?.kind === 'work') ||
+        (startP?.kind === 'work' && endP?.kind === 'home')
+      ) {
+        autoCategory = 'Arbeitsweg';
+      }
+    }
+
     const newTrip: TripRecord = {
       id: `trip-${Date.now()}`,
       dateIso: new Date().toISOString(),
-      startLabel: snap.sourceMode === 'simulation' ? 'Test-Fahrt' : 'Startpunkt',
-      endLabel: snap.sourceMode === 'simulation' ? 'Ziel (Test)' : 'Parkposition',
-      category: 'Privat',
+      startLabel: startLbl,
+      endLabel: endLbl,
+      category: autoCategory,
       distanceKm: rawDistKm,
       durationMin: durMin,
       idleMin: Number((snap.idleSec / 60).toFixed(1)),
@@ -369,6 +401,7 @@ export function App() {
     }));
 
     resetLive();
+    setPostTripSummary(newTrip);
     showToast(
       score.overall !== null
         ? `Fahrt gespeichert · ${formatDeNumber(rawDistKm, 1)} km · Score ${score.overall}`
@@ -377,6 +410,7 @@ export function App() {
   }, [
     db.vehicle.nonFuelCostPerKmEur,
     fuelAnalytics.avgPricePerLiter,
+    learnedMap.places,
     releaseWakeLock,
     showToast,
   ]);
@@ -631,7 +665,7 @@ export function App() {
           currentCoordsRef.current = { lat: nextLat, lng: nextLng, alt };
         }
 
-        if (nextElapsed % 2 === 0) {
+        if (pointsRef.current.length < 3600) {
           pointsRef.current.push({
             lat: Number(currentCoordsRef.current.lat.toFixed(5)),
             lng: Number(currentCoordsRef.current.lng.toFixed(5)),
@@ -640,6 +674,8 @@ export function App() {
             gLong,
             gLat,
             timestampOffsetSec: nextElapsed,
+            headingDeg: prev.headingDeg !== null ? Math.round(prev.headingDeg) : undefined,
+            accuracyM: prev.gpsAccuracyM !== null ? Math.round(prev.gpsAccuracyM) : undefined,
           });
         }
 
@@ -804,10 +840,27 @@ export function App() {
         oilSpec: preset.oilSpec,
         bodyTemplate: preset.bodyTemplate,
         paintColorHex: preset.defaultColorHex,
+        paintGradientHex: preset.gradientColorHex ?? old.vehicle.paintGradientHex,
+        dimensionsMm: preset.dimensionsMm,
+        photoUrl: preset.photoUrl ?? null,
+        dataSourceLabel: preset.source ?? 'lokal',
       },
       tires: buildTiresFromPreset(preset, old.vehicle.odometerKm),
     }));
     showToast(`${preset.make} ${preset.model} übernommen`);
+  };
+
+  const handleSavePlaceOverride = (override: PlaceOverride) => {
+    setDb((old) => {
+      const filtered = (old.placeOverrides ?? []).filter(
+        (o) => haversineKm(o.lat, o.lng, override.lat, override.lng) * 1000 > 220
+      );
+      return {
+        ...old,
+        placeOverrides: [...filtered, override],
+      };
+    });
+    showToast(`Ort „${override.label}“ gespeichert`);
   };
 
   const handleCalibrateMount = () => {
@@ -986,6 +1039,7 @@ export function App() {
     cockpit: 'Telematik',
     fuel: `${tankCapLabel}L Tank`,
     trips: 'Fahrten',
+    map: 'Lern-Karte',
     vehicle: db.vehicle.modelName || 'Mein Auto',
   };
 
@@ -999,6 +1053,83 @@ export function App() {
         >
           <CheckCircle2 size={15} color="var(--accent-bright)" />
           <span>{toastMsg}</span>
+        </div>
+      )}
+
+      {/* Post-Trip 3D Point Cloud Summary Modal */}
+      {postTripSummary && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setPostTripSummary(null)}
+        >
+          <div className="modal-sheet form-stack" onClick={(e) => e.stopPropagation()}>
+            <div className="card-header" style={{ marginBottom: 0 }}>
+              <div>
+                <span className="label" style={{ color: 'var(--accent-bright)' }}>
+                  FAHRT GESPEICHERT · {postTripSummary.category.toUpperCase()}
+                </span>
+                <h2 className="card-title" style={{ fontSize: '1.18rem', marginTop: '2px' }}>
+                  {formatDeNumber(postTripSummary.distanceKm, 2)} km ·{' '}
+                  {Math.round(postTripSummary.durationMin)} Min
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setPostTripSummary(null)}
+                aria-label="Schließen"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <TripPointCloud3D
+              points={postTripSummary.points}
+              events={postTripSummary.events}
+              height={265}
+            />
+
+            <div className="home-stats-row">
+              <div className="stat-box" style={{ textAlign: 'center', padding: '10px 6px' }}>
+                <div className="stat-card-val">
+                  {postTripSummary.score.overall !== null ? postTripSummary.score.overall : '—'}
+                </div>
+                <div className="stat-card-lbl">Score</div>
+              </div>
+              <div className="stat-box" style={{ textAlign: 'center', padding: '10px 6px' }}>
+                <div className="stat-card-val">{detectTripStops(postTripSummary).length}</div>
+                <div className="stat-card-lbl">Ampel-/Stopps</div>
+              </div>
+              <div className="stat-box" style={{ textAlign: 'center', padding: '10px 6px' }}>
+                <div className="stat-card-val">{detectTripCurves(postTripSummary).length}</div>
+                <div className="stat-card-lbl">Kurven</div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                type="button"
+                className="btn"
+                style={{ flex: 1 }}
+                onClick={() => {
+                  setPostTripSummary(null);
+                  setActiveTab('map');
+                }}
+              >
+                Lern-Karte öffnen
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ flex: 1 }}
+                onClick={() => setPostTripSummary(null)}
+              >
+                Fertig
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -1125,6 +1256,14 @@ export function App() {
           />
         )}
 
+        {activeTab === 'map' && (
+          <IntelligenceMapView
+            snapshot={learnedMap}
+            trips={db.trips}
+            onSavePlaceOverride={handleSavePlaceOverride}
+          />
+        )}
+
         {activeTab === 'vehicle' && (
           <VehicleServiceView
             db={db}
@@ -1161,7 +1300,7 @@ export function App() {
         )}
       </main>
 
-      {/* Clean 4-Tab Bottom Navigation (Hidden during pure AMOLED driving mode) */}
+      {/* Clean 5-Tab Bottom Navigation (Hidden during pure AMOLED driving mode) */}
       {!live.isRecording && (
         <nav className="bottom-nav" aria-label="Navigation">
           <div className="bottom-nav-inner">
@@ -1171,7 +1310,7 @@ export function App() {
               className={`nav-tab ${activeTab === 'cockpit' ? 'active' : ''}`}
               onClick={() => setActiveTab('cockpit')}
             >
-              <Gauge size={20} />
+              <Gauge size={19} />
               <span>Fahren</span>
             </button>
             <button
@@ -1180,7 +1319,7 @@ export function App() {
               className={`nav-tab ${activeTab === 'fuel' ? 'active' : ''}`}
               onClick={() => setActiveTab('fuel')}
             >
-              <Fuel size={20} />
+              <Fuel size={19} />
               <span>Tank</span>
             </button>
             <button
@@ -1189,8 +1328,17 @@ export function App() {
               className={`nav-tab ${activeTab === 'trips' ? 'active' : ''}`}
               onClick={() => setActiveTab('trips')}
             >
-              <Route size={20} />
+              <Route size={19} />
               <span>Fahrten</span>
+            </button>
+            <button
+              id="nav-map"
+              type="button"
+              className={`nav-tab ${activeTab === 'map' ? 'active' : ''}`}
+              onClick={() => setActiveTab('map')}
+            >
+              <MapPin size={19} />
+              <span>Karte</span>
             </button>
             <button
               id="nav-vehicle"
@@ -1198,7 +1346,7 @@ export function App() {
               className={`nav-tab ${activeTab === 'vehicle' ? 'active' : ''}`}
               onClick={() => setActiveTab('vehicle')}
             >
-              <Car size={20} />
+              <Car size={19} />
               <span>Auto</span>
             </button>
           </div>

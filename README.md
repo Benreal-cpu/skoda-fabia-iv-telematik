@@ -1,27 +1,29 @@
-# Telematik v2.0.0 · Universal Offline Edition
+# Telematik v3.0.0 · Intelligent Offline Edition
 
-100 % lokale, datenschutzfreundliche **Offline-Telematik-App** (ohne Cloud, ohne Account, ohne OBD-Adapter) für dein **Samsung Galaxy S24 Ultra** – vorkonfiguriert u. a. für den **Škoda Fabia IV (2023, 50-Liter-Tank)** und viele weitere Modelle.
+100 % lokale, datenschutzfreundliche **Offline-Telematik-App** (ohne Cloud, ohne Account, ohne OBD-Adapter) für dein **Samsung Galaxy S24 Ultra** – vorkonfiguriert für den **Škoda Fabia IV (2023, 50-Liter-Tank)** und universell für jedes Auto.
 
 ---
 
-## Highlights & Funktionen (v2.0.0)
+## Highlights & Funktionen (v3.0.0)
 
-1. **Reines AMOLED-Schwarz (`#000000`) & Leuchtender G-Nebel-Punkt**
-   - Im Fahrmodus verschwinden alle Ringe, Rahmen, Badges und Menüs: Nur ein großer, weich leuchtender Farbverlaufs-Nebel mit deiner echten GPS-Geschwindigkeit schwebt auf purem AMOLED-Schwarz.
-   - Reagiert flüssig auf echte G-Kräfte und wechselt stufenlos die Farbe (*Arktisblau beim Ausrollen → Smaragd/Cyan → Gold/Orange → Rot*).
-   - Tippen blendet kurz **Nullen**, **HUD** (Spiegelmodus) und **Beenden** ein.
-   - **Bildschirm-an-Option** in den Einstellungen (steuert nativ `FLAG_KEEP_SCREEN_ON` & Web Wake Lock).
-2. **Interaktives 3D-Fahrzeugmodell (Three.js, 100 % offline)**
-   - 360° mit dem Finger drehbar, mit 5 Karosserieformen (*Kompakt, Kombi, Limousine, SUV, Coupé*), Lackfarben-Auswahl (inkl. eigenem Farbpicker) und 3 Felgen-Finishes (*Silber, Anthrazit, Schwarz*).
-3. **Universelle Fahrzeugtabelle & sauberer Leer-Start**
-   - Startet komplett **ohne Beispieldaten** mit einem 2-Schritt-Einrichtungsassistenten.
-   - Enthält offline **22 Fahrzeugprofile** (Škoda, VW, SEAT, Audi, BMW, Mercedes, Opel, Ford, Hyundai, Toyota) und lässt sich auf Wunsch **einmalig online aktualisieren** (zwischengespeichert im lokalen Speicher).
-4. **Ehrliche Fahrten-Bewertung**
-   - Keine Fake-Scores bei kurzen Tests: Fahrten werden erst ab **≥ 30 s, ≥ 150 m und ≥ 5 Bewegungspunkten** gespeichert und fair bewertet; ohne ausreichend Daten erscheint `—`.
-5. **Ruhiges Anthrazit-Design & Kernfunktionen**
-   - **Tank**: Dynamische Tankgröße (z. B. 50 L), Restreichweite, Reservewarnung, Direktabgleich & Tankbuch.
-   - **Fahrten**: Fahrtenübersicht, Offline-Routenkarte, 4-Säulen-Score, CSV-Export & Heatmap.
-   - **Auto**: 3D-Konfigurator, Parkplatz-Merker (GPS, Ebene, Timer, Foto, Kompass), Wartung/HU, Reifen-Manager, Crash-Watch + Rettungskarte und Offline-JSON-Backup.
+1. **Live-Fahrzeugdaten aus dem Internet & FIN/VIN-Decoder**
+   - Suche direkt in der Einrichtung oder unter **Auto → Fahrzeug wählen** live auf **Wikipedia (DE)** nach echten Maßen (`Länge × Breite × Höhe × Radstand`), Motoren, Kraftstoff und Verbrauchshinweisen.
+   - Zusätzlich: **17-stelliger FIN/VIN-Abruf** über die öffentliche **NHTSA-Datenbank** sowie der eingebaute Offline-Katalog (22 Modelle, einmalig aktualisierbar).
+2. **Neues Studio-3D-Fahrzeugmodell mit Farbverläufen (Three.js)**
+   - Komplett neu aufgebautes, parametrisches 3D-Fahrzeug mit **tapered Nose/Tail, Tumblehome-Glaskuppel, Studio-Softbox-Reflektionen (PMREM)**, zweifarbigem Metallic-Farbverlauf (`Aurora`, `Obsidian`, `Sunset`, `Electric`, `Titanium` + 2 eigene Farbpicker), LED-Matrix-Tagfahrlicht, durchgehendem LED-Leuchtband, Doppel-Auspuff, gekrümmten Reifen und **10-Speichen-Turbinenfelgen mit farbigen Bremssätteln**.
+   - Übernimmt bei Online-Import automatisch echte **Fahrzeugmaße (`mm`)**!
+3. **3D-Telemetrie-Punktwolke nach jeder Fahrt**
+   - Am Ende jeder gültigen Fahrt (und jederzeit im Tab **Fahrten**) erstellt Telematik automatisch eine **interaktive, drehbare 3D-Punktwolke** aus deinen echten GPS-, Höhen- und G-Daten – umschaltbar zwischen **`Tempo`**, **`G-Kraft`** und **`Höhe`**, inklusive Bodenprojektion und Leucht-Markern für Start, Ziel, Stopps & Bremsmanöver.
+4. **Selbstlernende Karte & Grüne-Welle-Optimierer (`Karte`)**
+   - Lernt 100 % lokal auf deinem Smartphone über alle Fahrten hinweg:
+     - **Orte & Arbeitsweg:** Erkennt `Zuhause`, `Arbeit` und regelmäßige Pendelstrecken automatisch (jederzeit umbenennbar).
+     - **Ampeln & Stopp-Knoten:** Erkennt Haltepunkte sowie **Grün-Durchfahrten** ohne Halt und speichert die Rot-/Grün-Wahrscheinlichkeit nach **30-Minuten-Zeitfenster** (interaktiver Uhrzeit-Slider von `05:00`–`22:00`!).
+     - **Kurven & Bremszonen:** Aus GPS-Richtungswechseln (`Δbearing`) und realer Quer-/Längs-G-Kraft.
+     - **Beste Abfahrtszeit:** Berechnet ehrlich aus deinen echten Messungen, um welche Uhrzeit du auf deinem Arbeitsweg am häufigsten Grün hast und Minuten sparst – mit transparenter Konfidenz (`Aufbau / Niedrig / Mittel / Hoch`).
+5. **Reines AMOLED-Schwarz (`#000000`) & Leuchtender G-Nebel-Punkt**
+   - Im Fahrmodus verschwinden alle Ringe, Menüs und Rahmen: nur der weiche, auf G-Kräfte reagierende Farbverlaufs-Nebel mit der großen Geschwindigkeit. Tippen blendet kurz **Nullen**, **HUD** und **Beenden** ein.
+6. **Kernfunktionen**
+   - **Tank** (dynamische Tankgröße, Restreichweite, Reservewarnung, Tankbuch), **Wartung & HU**, **Reifen-Manager**, **Parkplatz-Merker**, **Crash-Watch & dynamische Rettungskarte**, **Offline-JSON-Backup** und **Display-an-Schalter**.
 
 ---
 
@@ -30,32 +32,14 @@
 Unter **[Releases](../../releases)** findest du zu jeder Version die direkt installierbare Android-App:
 
 1. Öffne auf deinem Galaxy S24 Ultra die **[GitHub Releases-Seite](../../releases)**.
-2. Lade **`telematik-vX.Y.Z.apk`** herunter und tippe die Datei zum Installieren an.
-   *(Alle Releases werden mit demselben Release-Key signiert, sodass Updates direkt über bestehende Versionen installiert werden können.)*
-3. Erlaube beim ersten Start den **Standortzugriff (Genauer Standort)**. Alle Daten bleiben 100 % lokal auf deinem Gerät.
+2. Lade **`telematik-vX.Y.Z.apk`** herunter und installiere sie direkt über die bestehende Version *(gleiche dauerhafte Release-Signatur!)*.
+3. Erlaube beim ersten Start den **Standortzugriff (Genauer Standort)**. Alle Fahrdaten bleiben 100 % lokal auf deinem Gerät.
 
 ---
 
 ## Automatischer Start bei Android Auto per USB-Kabel
 
-Über **Samsung Modi & Routinen** startet Telematik automatisch beim Einstecken des USB-Kabels:
-
-1. Aktiviere in Telematik unter **Auto → Einstellungen** die Option *„Sofort beim App-Start fahren“* (und optional *„Auto-Start ab 12 km/h“*).
-2. Öffne **Einstellungen → Modi & Routinen → Routinen → `+`**.
-3. **Wenn:** `App geöffnet → Android Auto`
-4. **Dann:** `Apps → App öffnen → Telematik`
-
----
-
-## Lokale Entwicklung & Releases
-
-```bash
-npm install
-npm run lint
-npm run build
-npm run build:singlefile
-npm run cap:sync
-cd android && ./gradlew assembleRelease
-```
-
-Jeder Push eines Versions-Tags (`v*`) startet automatisch den GitHub-Actions-Workflow und veröffentlicht die signierte `.apk`, die Einzeldatei-`.html` und das PWA-`.zip` unter GitHub Releases.
+Über **Samsung Modi & Routinen**:
+- **Wenn:** `App geöffnet → Android Auto`
+- **Dann:** `Apps → App öffnen → Telematik`
+- Optional in **Telematik → Auto → Einstellungen**: *„Sofort beim App-Start fahren“* aktivieren.

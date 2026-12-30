@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronRight, Download, Map, Trash2, X } from 'lucide-react';
+import { Box, ChevronRight, Download, Map, Trash2, X } from 'lucide-react';
 import {
   exportTripsCsv,
   formatDeNumber,
   shareOrDownloadFile,
 } from '../utils/telemetry';
+import { detectTripCurves, detectTripStops } from '../utils/intelligence';
 import type { RoutePoint, TripCategory, TripRecord } from '../types';
+import { TripPointCloud3D } from './TripPointCloud3D';
 
 interface TripsScoreViewProps {
   trips: TripRecord[];
@@ -102,6 +104,7 @@ export const TripsScoreView: React.FC<TripsScoreViewProps> = ({
 }) => {
   const [filterCat, setFilterCat] = useState<'Alle' | TripCategory>('Alle');
   const [detailTripId, setDetailTripId] = useState<string | null>(null);
+  const [detailViewMode, setDetailViewMode] = useState<'3d' | '2d'>('3d');
   const [heatmapOpen, setHeatmapOpen] = useState(false);
 
   const filteredTrips = useMemo(
@@ -113,6 +116,14 @@ export const TripsScoreView: React.FC<TripsScoreViewProps> = ({
     () => trips.find((t) => t.id === detailTripId) ?? null,
     [trips, detailTripId]
   );
+
+  const detailInsights = useMemo(() => {
+    if (!detailTrip) return null;
+    return {
+      stops: detectTripStops(detailTrip).length,
+      curves: detectTripCurves(detailTrip).length,
+    };
+  }, [detailTrip]);
 
   const totalKm = useMemo(() => trips.reduce((s, t) => s + t.distanceKm, 0), [trips]);
 
@@ -301,7 +312,44 @@ export const TripsScoreView: React.FC<TripsScoreViewProps> = ({
               </button>
             </div>
 
-            <OfflineRouteSvg routes={[detailTrip.points]} />
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <button
+                type="button"
+                className={`pill-btn ${detailViewMode === '3d' ? 'active' : ''}`}
+                onClick={() => setDetailViewMode('3d')}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              >
+                <Box size={13} />
+                3D-Punktwolke
+              </button>
+              <button
+                type="button"
+                className={`pill-btn ${detailViewMode === '2d' ? 'active' : ''}`}
+                onClick={() => setDetailViewMode('2d')}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              >
+                <Map size={13} />
+                2D-Route
+              </button>
+            </div>
+
+            {detailViewMode === '3d' ? (
+              <TripPointCloud3D
+                points={detailTrip.points}
+                events={detailTrip.events}
+                height={250}
+              />
+            ) : (
+              <OfflineRouteSvg routes={[detailTrip.points]} />
+            )}
+
+            {detailInsights && (
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <span className="chip">{detailInsights.stops} Ampel-/Stopps</span>
+                <span className="chip">{detailInsights.curves} Kurven</span>
+                <span className="chip">{detailTrip.points.length} Messpunkte</span>
+              </div>
+            )}
 
             <div className="stat-pair">
               <div className="stat-box">
