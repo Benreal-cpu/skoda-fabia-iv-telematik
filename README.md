@@ -1,15 +1,15 @@
-# Telematik v3.1.0 · Showroom 3D & Intelligent Offline Edition
+# Telematik v3.2.0 · Showroom Polish Edition
 
 100 % lokale, datenschutzfreundliche **Offline-Telematik-App** (ohne Cloud, ohne Account, ohne OBD-Adapter) für dein **Samsung Galaxy S24 Ultra** – vorkonfiguriert für den **Škoda Fabia IV (2023, 50-Liter-Tank)** und universell für jedes Auto.
 
 ---
 
-## Highlights & Funktionen (v3.1.0)
+## Highlights & Funktionen (v3.2.0)
 
-1. **Hochwertige 3D-Fahrzeugmodelle (Offline PBR GLB, ~20.000 Dreiecke je Modell)**
+1. **Polierte Studio-3D-Fahrzeugmodelle (Offline PBR GLB, ~20.000 Dreiecke je Modell)**
    - Fünf eigenständige, detaillierte 3D-Karosserien direkt offline in der App integriert: **Kleinwagen (Hatchback)**, **Kombi (Shooting Brake)**, **Limousine**, **SUV** und **Coupé** (CC0-Lizenz, 2K-PBR-Normal-/Roughness-Maps).
-   - Live-Shader für **echten Zweifarb-Metallic-Verlauf** (`Aurora`, `Obsidian`, `Sunset`, `Electric`, `Titanium` + 2 eigene Farbpicker), **lackmaskierten Klarlack** (Reifen, Scheiben und Kühlergrill bleiben realistisch getrennt) und umschaltbare **Felgen-Finishes** (`Silber`, `Anthrazit`, `Schwarz`).
-   - Übernimmt bei Online-Import automatisch echte **Fahrzeugmaße (`mm`)** und bietet eine 360°-Studio-Drehbühne mit weichem Bodenverlauf.
+   - **Neu in v3.2.0:** Exakte **kreisförmige Rad-Ausschnitte** pro Bauform (keine Farbsäume an Kotflügeln oder SUV-Radläufen), geglättete **Fugen-/AO-Lackmaske**, klar abgegrenzte **Metallic-/Klarlack-/Glas-/Reifen-Materialien**, tiefschwarze bzw. anthrazitfarbene Felgen ohne Klarlack-Schleier, sattere rubinrote Rückleuchten, **neutrale 4-Punkt-Showroom-Softboxes** sowie eine nahtlose Studio-Drehbühne mit **2048px-Echtzeitschatten & 4 Reifen-Kontaktschatten**.
+   - Live-Shader für **Zweifarb-Metallic-Verläufe** (`Aurora`, `Obsidian`, `Sunset`, `Electric`, `Titanium` + 2 eigene Farbpicker), umschaltbare **Felgen-Finishes** (`Silber`, `Anthrazit`, `Schwarz`) und Übernahme echter **Fahrzeugmaße (`mm`)** bei Online-Import.
 2. **Live-Fahrzeugdaten aus dem Internet & FIN/VIN-Decoder**
    - Suche direkt in der Einrichtung oder unter **Auto → Fahrzeug wählen** live auf **Wikipedia (DE)** nach echten Maßen (`Länge × Breite × Höhe × Radstand`), Motoren, Kraftstoff und Verbrauchshinweisen.
    - Zusätzlich: **17-stelliger FIN/VIN-Abruf** über die öffentliche **NHTSA-Datenbank** sowie der eingebaute Offline-Katalog (22 Modelle, einmalig aktualisierbar).

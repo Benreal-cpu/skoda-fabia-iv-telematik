@@ -187,57 +187,47 @@ function createStudioEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture {
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
   if (ctx) {
+    // Deep neutral studio cyclorama with strong dark/light horizon contrast
     const bg = ctx.createLinearGradient(0, 0, 0, 512);
-    bg.addColorStop(0.0, '#101827');
-    bg.addColorStop(0.18, '#233247');
-    bg.addColorStop(0.36, '#394c66');
-    bg.addColorStop(0.49, '#0f172a');
-    bg.addColorStop(0.55, '#090d14');
-    bg.addColorStop(0.75, '#11161f');
-    bg.addColorStop(1.0, '#07090d');
+    bg.addColorStop(0.0, '#0b0e14');
+    bg.addColorStop(0.22, '#1d2430');
+    bg.addColorStop(0.42, '#2d3748');
+    bg.addColorStop(0.49, '#080b10');
+    bg.addColorStop(0.56, '#0d1118');
+    bg.addColorStop(0.76, '#141922');
+    bg.addColorStop(1.0, '#06080b');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, 1024, 512);
 
-    // Overhead main curved softbox (cool crisp white)
-    const topStrip = ctx.createLinearGradient(120, 40, 900, 145);
-    topStrip.addColorStop(0, 'rgba(186,230,253,0)');
-    topStrip.addColorStop(0.2, 'rgba(224,242,254,0.95)');
-    topStrip.addColorStop(0.5, 'rgba(255,255,255,1.0)');
-    topStrip.addColorStop(0.8, 'rgba(224,242,254,0.9)');
-    topStrip.addColorStop(1, 'rgba(186,230,253,0)');
-    ctx.fillStyle = topStrip;
-    ctx.fillRect(100, 58, 824, 62);
+    // Primary long overhead softbox lightbar (pure cool-white)
+    const drawStrip = (x: number, y: number, w: number, h: number, peak: number) => {
+      const sg = ctx.createLinearGradient(x, y, x + w, y);
+      sg.addColorStop(0.0, 'rgba(255,255,255,0)');
+      sg.addColorStop(0.14, `rgba(241,245,249,${peak * 0.85})`);
+      sg.addColorStop(0.5, `rgba(255,255,255,${peak})`);
+      sg.addColorStop(0.86, `rgba(241,245,249,${peak * 0.85})`);
+      sg.addColorStop(1.0, 'rgba(255,255,255,0)');
+      ctx.fillStyle = sg;
+      ctx.fillRect(x, y, w, h);
+    };
 
-    // Secondary crisp horizontal shoulder reflection line
-    const horizon = ctx.createLinearGradient(0, 200, 1024, 240);
-    horizon.addColorStop(0, 'rgba(56,189,248,0.08)');
-    horizon.addColorStop(0.28, 'rgba(241,245,249,0.92)');
-    horizon.addColorStop(0.5, 'rgba(255,255,255,0.22)');
-    horizon.addColorStop(0.74, 'rgba(253,230,138,0.75)');
-    horizon.addColorStop(1, 'rgba(56,189,248,0.12)');
-    ctx.fillStyle = horizon;
-    ctx.fillRect(0, 206, 1024, 22);
+    // Twin overhead LED studio ceiling strips (creamy silky sheen without blowing out flat roofs)
+    drawStrip(80, 46, 864, 48, 0.72);
+    drawStrip(130, 122, 764, 34, 0.60);
 
-    // Emerald subtle accent bounce on lower left side
-    const leftGlow = ctx.createRadialGradient(210, 310, 10, 210, 310, 190);
-    leftGlow.addColorStop(0, 'rgba(52,211,153,0.45)');
-    leftGlow.addColorStop(1, 'rgba(52,211,153,0)');
-    ctx.fillStyle = leftGlow;
-    ctx.fillRect(0, 120, 460, 340);
+    // Side horizon accent ribbons (silky liquid reflection along doors & beltline)
+    drawStrip(20, 212, 420, 20, 0.72);
+    drawStrip(580, 208, 420, 20, 0.68);
 
-    // Cool blue key softbox on upper right
-    const rightGlow = ctx.createRadialGradient(780, 145, 10, 780, 145, 180);
-    rightGlow.addColorStop(0, 'rgba(125,211,252,0.72)');
-    rightGlow.addColorStop(1, 'rgba(125,211,252,0)');
-    ctx.fillStyle = rightGlow;
-    ctx.fillRect(540, 0, 484, 320);
+    // Subtle crisp lower bounce rim strip to catch side-skirt creases
+    drawStrip(160, 286, 704, 12, 0.28);
 
-    // Warm rim strip
-    const warmGlow = ctx.createRadialGradient(840, 270, 5, 840, 270, 120);
-    warmGlow.addColorStop(0, 'rgba(251,191,36,0.4)');
-    warmGlow.addColorStop(1, 'rgba(251,191,36,0)');
-    ctx.fillStyle = warmGlow;
-    ctx.fillRect(680, 150, 340, 240);
+    // Overhead central skylight glow
+    const dome = ctx.createRadialGradient(512, 92, 16, 512, 92, 270);
+    dome.addColorStop(0, 'rgba(248,250,252,0.28)');
+    dome.addColorStop(1, 'rgba(248,250,252,0)');
+    ctx.fillStyle = dome;
+    ctx.fillRect(220, 0, 584, 260);
   }
 
   const equirect = new THREE.CanvasTexture(canvas);
@@ -251,20 +241,27 @@ function createStudioEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture {
 }
 
 /**
- * Generates a soft ambient occlusion contact shadow texture under the vehicle.
+ * Generates a soft ambient occlusion contact shadow texture on a square canvas
+ * so the radial gradient reaches zero alpha well before the edges.
  */
 function createContactShadowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256;
-  c.height = 128;
+  c.height = 256;
   const ctx = c.getContext('2d');
   if (ctx) {
-    const g = ctx.createRadialGradient(128, 64, 18, 128, 64, 118);
-    g.addColorStop(0, 'rgba(0, 0, 0, 0.92)');
-    g.addColorStop(0.55, 'rgba(0, 0, 0, 0.56)');
+    ctx.save();
+    ctx.translate(128, 128);
+    ctx.scale(1, 0.55);
+    const g = ctx.createRadialGradient(0, 0, 12, 0, 0, 118);
+    g.addColorStop(0, 'rgba(0, 0, 0, 0.88)');
+    g.addColorStop(0.55, 'rgba(0, 0, 0, 0.42)');
     g.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 256, 128);
+    ctx.beginPath();
+    ctx.arc(0, 0, 118, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1152,8 +1149,8 @@ export const CarModel3D: React.FC<CarModel3DProps> = ({
     const scene = new THREE.Scene();
     sceneRef.current = scene;
 
-    const camera = new THREE.PerspectiveCamera(32, width / height, 0.1, 60);
-    camera.position.set(4.15, 1.58, 4.35);
+    const camera = new THREE.PerspectiveCamera(29, width / height, 0.1, 60);
+    camera.position.set(4.78, 1.38, 4.88);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -1165,7 +1162,7 @@ export const CarModel3D: React.FC<CarModel3DProps> = ({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.18;
 
     const envMap = createStudioEnvMap(renderer);
     scene.environment = envMap;
@@ -1173,76 +1170,121 @@ export const CarModel3D: React.FC<CarModel3DProps> = ({
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // Showroom Lighting Rig
-    const hemi = new THREE.HemisphereLight(0xf1f5f9, 0x0f172a, 0.85);
+    // 4-Point Automotive Showroom Lighting Rig
+    const hemi = new THREE.HemisphereLight(0xf8fafc, 0x0b0f17, 0.72);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
-    keyLight.position.set(5.5, 8, 5.5);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
+    keyLight.position.set(4.8, 7.6, 4.6);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.width = 1024;
-    keyLight.shadow.mapSize.height = 1024;
-    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.mapSize.width = 2048;
+    keyLight.shadow.mapSize.height = 2048;
+    keyLight.shadow.camera.near = 2;
+    keyLight.shadow.camera.far = 18;
+    keyLight.shadow.camera.left = -3.6;
+    keyLight.shadow.camera.right = 3.6;
+    keyLight.shadow.camera.top = 3.6;
+    keyLight.shadow.camera.bottom = -3.6;
+    keyLight.shadow.bias = -0.0004;
+    keyLight.shadow.radius = 4;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x93c5fd, 1.25);
-    rimLight.position.set(-6, 4.2, -5.5);
+    // Low cool-neutral front fill to reveal grilles, intakes, splitters & spoke detail
+    const fillLight = new THREE.DirectionalLight(0xe2e8f0, 0.72);
+    fillLight.position.set(5.2, 1.35, 5.4);
+    scene.add(fillLight);
+
+    // Crisp rim backlight to carve out the roofline & shoulder line
+    const rimLight = new THREE.DirectionalLight(0xdbeafe, 1.45);
+    rimLight.position.set(-5.8, 3.8, -5.2);
     scene.add(rimLight);
 
-    // Seamless Radial-Fade Studio Turntable Floor + Glowing Accent Ring
+    // Seamless Radial-Fade Studio Turntable Floor (no receiveShadow glitches on alpha)
     const floorCanvas = document.createElement('canvas');
-    floorCanvas.width = 256;
-    floorCanvas.height = 256;
+    floorCanvas.width = 512;
+    floorCanvas.height = 512;
     const fCtx = floorCanvas.getContext('2d');
     if (fCtx) {
-      const fg = fCtx.createRadialGradient(128, 128, 10, 128, 128, 128);
-      fg.addColorStop(0, 'rgba(34, 42, 56, 0.95)');
-      fg.addColorStop(0.45, 'rgba(20, 26, 36, 0.78)');
-      fg.addColorStop(0.75, 'rgba(13, 17, 24, 0.34)');
-      fg.addColorStop(1, 'rgba(13, 17, 24, 0)');
+      const fg = fCtx.createRadialGradient(256, 256, 16, 256, 256, 250);
+      fg.addColorStop(0.0, 'rgba(42, 50, 64, 0.92)');
+      fg.addColorStop(0.38, 'rgba(24, 29, 39, 0.80)');
+      fg.addColorStop(0.72, 'rgba(13, 17, 24, 0.36)');
+      fg.addColorStop(1.0, 'rgba(10, 13, 18, 0)');
       fCtx.fillStyle = fg;
-      fCtx.fillRect(0, 0, 256, 256);
+      fCtx.fillRect(0, 0, 512, 512);
     }
     const floorTex = new THREE.CanvasTexture(floorCanvas);
     floorTex.colorSpace = THREE.SRGBColorSpace;
 
-    const floorGeo = new THREE.CircleGeometry(4.8, 64);
+    const floorGeo = new THREE.CircleGeometry(5.0, 72);
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
       transparent: true,
-      metalness: 0.42,
-      roughness: 0.48,
+      metalness: 0.45,
+      roughness: 0.38,
       depthWrite: false,
     });
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
+    floor.receiveShadow = false;
+    floor.renderOrder = 0;
     scene.add(floor);
 
-    const floorRingGeo = new THREE.RingGeometry(2.72, 2.77, 96);
+    // Dedicated ShadowMaterial plane for silky cast shadows without hard floor borders
+    const shadowCatchGeo = new THREE.PlaneGeometry(7.4, 7.4);
+    const shadowCatchMat = new THREE.ShadowMaterial({
+      opacity: 0.30,
+      color: 0x03050a,
+      depthWrite: false,
+    });
+    const shadowCatcher = new THREE.Mesh(shadowCatchGeo, shadowCatchMat);
+    shadowCatcher.rotation.x = -Math.PI / 2;
+    shadowCatcher.position.y = 0.002;
+    shadowCatcher.receiveShadow = true;
+    shadowCatcher.renderOrder = 1;
+    scene.add(shadowCatcher);
+
+    // Twin precision showroom turntable rings (outer accent + subtle inner hairline)
+    const floorRingGeo = new THREE.RingGeometry(2.74, 2.775, 112);
     const floorRingMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(paintRef.current.gradient),
       transparent: true,
-      opacity: 0.24,
+      opacity: 0.32,
+      depthWrite: false,
       side: THREE.DoubleSide,
     });
     floorRingMatRef.current = floorRingMat;
     const floorRing = new THREE.Mesh(floorRingGeo, floorRingMat);
     floorRing.rotation.x = -Math.PI / 2;
-    floorRing.position.y = 0.005;
+    floorRing.position.y = 0.004;
+    floorRing.renderOrder = 1;
     scene.add(floorRing);
+
+    const innerRingGeo = new THREE.RingGeometry(2.58, 2.592, 112);
+    const innerRingMat = new THREE.MeshBasicMaterial({
+      color: 0xe2e8f0,
+      transparent: true,
+      opacity: 0.08,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const innerRing = new THREE.Mesh(innerRingGeo, innerRingMat);
+    innerRing.rotation.x = -Math.PI / 2;
+    innerRing.position.y = 0.004;
+    innerRing.renderOrder = 1;
+    scene.add(innerRing);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.07;
     controls.enablePan = false;
-    controls.minDistance = 3.5;
-    controls.maxDistance = 8.4;
-    controls.minPolarAngle = 0.35;
+    controls.minDistance = 3.8;
+    controls.maxDistance = 8.6;
+    controls.minPolarAngle = 0.32;
     controls.maxPolarAngle = Math.PI / 2 - 0.03;
-    controls.target.set(0, 0.58, 0);
+    controls.target.set(0, 0.54, 0);
     controls.autoRotate = true;
-    controls.autoRotateSpeed = 0.72;
+    controls.autoRotateSpeed = 0.65;
     controls.addEventListener('start', () => {
       controls.autoRotate = false;
     });
@@ -1272,8 +1314,12 @@ export const CarModel3D: React.FC<CarModel3DProps> = ({
       floorTex.dispose();
       floorGeo.dispose();
       floorMat.dispose();
+      shadowCatchGeo.dispose();
+      shadowCatchMat.dispose();
       floorRingGeo.dispose();
       floorRingMat.dispose();
+      innerRingGeo.dispose();
+      innerRingMat.dispose();
       floorRingMatRef.current = null;
       if (carGroupRef.current) {
         scene.remove(carGroupRef.current);
