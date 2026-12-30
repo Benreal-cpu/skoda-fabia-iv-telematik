@@ -1,13 +1,15 @@
-import React, { useState } from 'react';
-import { Fuel, Plus, SlidersHorizontal, Trash2, X, AlertCircle } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Fuel, Plus, SlidersHorizontal, Trash2, X, AlertCircle, AlertTriangle } from 'lucide-react';
 import type { FuelEntry, FuelGrade, VehicleProfile } from '../types';
 import type { FuelAnalytics } from '../utils/telemetry';
 import { formatDeNumber } from '../utils/telemetry';
+import { computeFuelPriceTiming } from '../utils/exports';
 
 interface FuelManagerViewProps {
   vehicle: VehicleProfile;
   fuelEntries: FuelEntry[];
   analytics: FuelAnalytics;
+  commuteRangeWarning: string | null;
   onAddFuelEntry: (entry: Omit<FuelEntry, 'id'>) => void;
   onDeleteFuelEntry: (id: string) => void;
   onSyncTankLiters: (liters: number | null) => void;
@@ -17,10 +19,12 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
   vehicle,
   fuelEntries,
   analytics,
+  commuteRangeWarning,
   onAddFuelEntry,
   onDeleteFuelEntry,
   onSyncTankLiters,
 }) => {
+  const priceTiming = useMemo(() => computeFuelPriceTiming(fuelEntries), [fuelEntries]);
   const [modalOpen, setModalOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
 
@@ -161,6 +165,27 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
           </div>
         )}
 
+        {commuteRangeWarning && (
+          <div
+            style={{
+              marginTop: '10px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '7px',
+              padding: '9px 12px',
+              borderRadius: '12px',
+              background: 'var(--amber-soft)',
+              border: '1px solid rgba(245, 158, 11, 0.34)',
+              color: '#fde68a',
+              fontSize: '0.8rem',
+              fontWeight: 560,
+            }}
+          >
+            <AlertTriangle size={15} color="var(--amber)" />
+            <span>{commuteRangeWarning}</span>
+          </div>
+        )}
+
         <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px', marginTop: '18px' }}>
           <button
             id="btn-toggle-fuel-form"
@@ -265,6 +290,50 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
           </div>
         </div>
       </div>
+
+      {fuelEntries.length >= 2 && (
+        <section className="card form-stack">
+          <div className="card-header" style={{ marginBottom: 0 }}>
+            <div>
+              <h2 className="card-title">Deine Tankpreis-Muster</h2>
+              <p className="card-sub">Echte Auswertung deiner Belege nach Tag &amp; Uhrzeit</p>
+            </div>
+          </div>
+          <div className="stat-pair">
+            <div className="stat-box">
+              <span className="label">Günstigster Wochentag</span>
+              <div className="stat-box-val">
+                {priceTiming.cheapestWeekday ? priceTiming.cheapestWeekday.label : '—'}
+              </div>
+              <div className="stat-box-sub">
+                {priceTiming.cheapestWeekday
+                  ? `Ø ${formatDeNumber(priceTiming.cheapestWeekday.avgPrice, 3)} €/L`
+                  : 'Zu wenig Daten'}
+              </div>
+            </div>
+            <div className="stat-box">
+              <span className="label">Günstigstes Zeitfenster</span>
+              <div className="stat-box-val">
+                {priceTiming.cheapestWindow ? `${priceTiming.cheapestWindow.label} h` : '—'}
+              </div>
+              <div className="stat-box-sub">
+                {priceTiming.cheapestWindow
+                  ? `Ø ${formatDeNumber(priceTiming.cheapestWindow.avgPrice, 3)} €/L`
+                  : 'Zu wenig Daten'}
+              </div>
+            </div>
+          </div>
+          {priceTiming.byWeekday.length > 0 && (
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              {priceTiming.byWeekday.map((d) => (
+                <span key={d.label} className="chip tabular">
+                  {d.label}: {formatDeNumber(d.avgPrice, 2)} € ({d.count}×)
+                </span>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="card">
         <div className="card-header">

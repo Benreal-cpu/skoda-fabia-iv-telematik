@@ -11,6 +11,18 @@ import { createEmptyDatabase } from '../data/initialData';
 
 const STORAGE_KEY = 'telematik_app_db_v2';
 
+export const TRASH_RETENTION_DAYS = 30;
+const TRASH_RETENTION_MS = TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
+export function pruneExpiredTrash(trashed: AppDatabase['trashedTrips']): AppDatabase['trashedTrips'] {
+  if (!Array.isArray(trashed)) return [];
+  const cutoff = Date.now() - TRASH_RETENTION_MS;
+  return trashed.filter((item) => {
+    const t = new Date(item.deletedAtIso).getTime();
+    return Number.isFinite(t) && t >= cutoff;
+  });
+}
+
 export function loadDatabase(): AppDatabase {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -27,6 +39,7 @@ export function loadDatabase(): AppDatabase {
         ...base.vehicle,
         ...parsed.vehicle,
       },
+      trashedTrips: pruneExpiredTrash(parsed.trashedTrips ?? []),
       placeOverrides: Array.isArray(parsed.placeOverrides) ? parsed.placeOverrides : [],
     };
   } catch {
@@ -391,11 +404,15 @@ export function exportTripsCsv(trips: TripRecord[]): string {
 
 export async function shareOrDownloadFile(
   filename: string,
-  content: string,
+  content: string | Uint8Array,
   mimeType: string
 ): Promise<'shared' | 'downloaded' | 'copied'> {
+  const blobPart: BlobPart =
+    typeof content === 'string'
+      ? content
+      : content.buffer.slice(content.byteOffset, content.byteOffset + content.byteLength) as ArrayBuffer;
   try {
-    const file = new File([content], filename, { type: mimeType });
+    const file = new File([blobPart], filename, { type: mimeType });
     if (
       typeof navigator !== 'undefined' &&
       typeof navigator.canShare === 'function' &&
@@ -408,7 +425,7 @@ export async function shareOrDownloadFile(
     if (err instanceof DOMException && err.name === 'AbortError') return 'shared';
   }
   try {
-    const blob = new Blob([content], { type: mimeType });
+    const blob = new Blob([blobPart], { type: mimeType });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -419,21 +436,147 @@ export async function shareOrDownloadFile(
     URL.revokeObjectURL(url);
     return 'downloaded';
   } catch {
-    await navigator.clipboard?.writeText(content);
-    return 'copied';
+    if (typeof content === 'string') {
+      await navigator.clipboard?.writeText(content);
+      return 'copied';
+    }
+    return 'downloaded';
   }
+}
+
+interface NativeTelematikBridge {
+  setKeepScreenOn?: (flag: boolean) => void;
+  speakText?: (text: string) => void;
+  updateWidgetData?: (rangeText: string, tankText: string, subText: string) => void;
+  scheduleMorningReminder?: (enabled: boolean, hour: number, minute: number, title: string, body: string) => void;
+  getSystemHealthJson?: () => string;
+  openBatterySettings?: () => void;
+  openAppSettings?: () => void;
+  consumeStartDriveIntent?: () => boolean;
+}
+
+function getNativeBridge(): NativeTelematikBridge | undefined {
+  return (window as unknown as { AndroidBridge?: NativeTelematikBridge }).AndroidBridge;
 }
 
 export function setNativeKeepScreenOn(enabled: boolean): void {
   try {
-    const bridge = (
-      window as unknown as {
-        AndroidBridge?: { setKeepScreenOn?: (flag: boolean) => void };
-      }
-    ).AndroidBridge;
-    bridge?.setKeepScreenOn?.(enabled);
+    getNativeBridge()?.setKeepScreenOn?.(enabled);
   } catch {
     // web fallback uses WakeLock API
+  }
+}
+
+export function speakNativeOrWeb(text: string): void {
+  try {
+    const bridge = getNativeBridge();
+    if (bridge?.speakText) {
+      bridge.speakText(text);
+      return;
+    }
+  } catch {
+    // fallback to Web Speech API
+  }
+  try {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const utt = new SpeechSynthesisUtterance(text);
+      utt.lang = 'de-DE';
+      utt.rate = 1.04;
+      window.speechSynthesis.speak(utt);
+    }
+  } catch {
+    // ignore if TTS unavailable
+  }
+}
+
+export function syncNativeWidget(rangeText: string, tankText: string, subText: string): void {
+  try {
+    getNativeBridge()?.updateWidgetData?.(rangeText, tankText, subText);
+  } catch {
+    // browser mode
+  }
+}
+
+export function syncMorningReminder(
+  enabled: boolean,
+  hour: number,
+  minute: number,
+  title: string,
+  body: string
+): void {
+  try {
+    getNativeBridge()?.scheduleMorningReminder?.(enabled, hour, minute, title, body);
+  } catch {
+    // browser mode
+  }
+}
+
+export interface SystemHealthStatus {
+  isNativeAndroid: boolean;
+  ignoringBatteryOpt: boolean | null;
+  hasFineLocation: boolean | null;
+  hasNotificationPerm: boolean | null;
+}
+
+export function readSystemHealth(): SystemHealthStatus {
+  try {
+    const raw = getNativeBridge()?.getSystemHealthJson?.();
+    if (raw) {
+      const p = JSON.parse(raw) as {
+        ignoringBatteryOpt?: boolean;
+        hasFineLocation?: boolean;
+        hasNotificationPerm?: boolean;
+      };
+      return {
+        isNativeAndroid: true,
+        ignoringBatteryOpt: Boolean(p.ignoringBatteryOpt),
+        hasFineLocation: Boolean(p.hasFineLocation),
+        hasNotificationPerm: Boolean(p.hasNotificationPerm),
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    isNativeAndroid: false,
+    ignoringBatteryOpt: null,
+    hasFineLocation: null,
+    hasNotificationPerm: null,
+  };
+}
+
+export function openNativeBatterySettings(): boolean {
+  try {
+    const b = getNativeBridge();
+    if (b?.openBatterySettings) {
+      b.openBatterySettings();
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+export function openNativeAppSettings(): boolean {
+  try {
+    const b = getNativeBridge();
+    if (b?.openAppSettings) {
+      b.openAppSettings();
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+export function consumeNativeStartDriveIntent(): boolean {
+  try {
+    return Boolean(getNativeBridge()?.consumeStartDriveIntent?.());
+  } catch {
+    return false;
   }
 }
 

@@ -227,15 +227,21 @@ export function createEmptyDatabase(): AppDatabase {
     keepScreenOnDuringDrive: true,
     autoStartOnAppLaunch: false,
     autoRecordAbove12Kmh: true,
+    autoParkOnTripEnd: true,
+    assistEnabled: true,
+    assistShowText: true,
+    assistSpeakVoice: false,
+    morningNotificationEnabled: false,
     manualTankLiters: null,
     manualTankSyncOdometerKm: null,
   };
 
   return {
-    version: 3,
+    version: 4,
     hasCompletedSetup: false,
     vehicle,
     trips: [],
+    trashedTrips: [],
     fuelEntries: [],
     maintenance: buildMaintenanceFromVehicle(
       0,

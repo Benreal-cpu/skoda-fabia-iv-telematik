@@ -30,13 +30,24 @@ import {
   calculateTripScore,
   computeBearingDeg,
   computeFuelAnalytics,
+  consumeNativeStartDriveIntent,
   estimateInstantConsumptionL100,
   formatDeNumber,
   haversineKm,
   loadDatabase,
   saveDatabase,
   setNativeKeepScreenOn,
+  speakNativeOrWeb,
+  syncMorningReminder,
+  syncNativeWidget,
 } from './utils/telemetry';
+import {
+  buildBasisFromGravity,
+  createDefaultBasis,
+  projectToVehicleG,
+  refineForwardAxis,
+} from './utils/mountCalibration';
+import type { MountBasis } from './utils/mountCalibration';
 import { analyzeLearnedMap, detectTripCurves, detectTripStops } from './utils/intelligence';
 import {
   buildMaintenanceFromVehicle,
@@ -46,6 +57,8 @@ import {
 } from './data/initialData';
 import { CockpitView } from './components/CockpitView';
 import type {
+  AssistAlert,
+  BestDepartureHint,
   LiveTelemetryState,
   SensorSourceMode,
   SimProfile,
@@ -80,6 +93,7 @@ export function App() {
   // Live Telemetry State (Always defaults to real GPS)
   const [live, setLive] = useState<LiveTelemetryState>(() => ({
     isRecording: false,
+    waitingForDeparture: false,
     sourceMode:
       typeof navigator !== 'undefined' && 'geolocation' in navigator ? 'gps' : 'simulation',
     autoStartedByRoutine: false,
@@ -92,6 +106,9 @@ export function App() {
     gLong: 0,
     gLat: 0,
     isMountCalibrated: false,
+    mountTiltDeg: 0,
+    mountCalibrationSamples: 0,
+    activeAssistAlert: null,
     peakBrakeG: 0,
     peakAccelG: 0,
     peakCornerG: 0,
@@ -107,14 +124,17 @@ export function App() {
     autoStopCountdownSec: null,
   }));
 
-  // Mutable refs for trajectory, 3D mount calibration & timers
+  // Mutable refs for trajectory, 3D mount calibration, pre-roll buffer & assist cooldowns
   const pointsRef = useRef<RoutePoint[]>([]);
+  const preRollBufferRef = useRef<RoutePoint[]>([]);
   const eventsRef = useRef<TelemetryEvent[]>([]);
   const currentCoordsRef = useRef<{ lat: number; lng: number; alt: number }>({
     lat: 0,
     lng: 0,
     alt: 0,
   });
+  const departureAnchorRef = useRef<{ lat: number; lng: number } | null>(null);
+  const departureConfirmedRef = useRef<boolean>(false);
   const simProfileRef = useRef<SimProfile>('cruise');
   const standstillSecRef = useRef<number>(0);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
@@ -122,11 +142,24 @@ export function App() {
   const liveSnapshotRef = useRef<LiveTelemetryState>(live);
   const recordingGuardRef = useRef<boolean>(false);
   const keepScreenOnRef = useRef<boolean>(db.vehicle.keepScreenOnDuringDrive);
+  const assistPrefsRef = useRef({
+    enabled: db.vehicle.assistEnabled,
+    showText: db.vehicle.assistShowText,
+    speakVoice: db.vehicle.assistSpeakVoice,
+  });
+  const lastSpokenAtRef = useRef<Map<string, number>>(new Map());
+  const prevGpsMotionRef = useRef<{ speedKmh: number; headingDeg: number | null; timeMs: number }>({
+    speedKmh: 0,
+    headingDeg: null,
+    timeMs: 0,
+  });
 
-  // 3D Accelerometer gravity baseline + smooth low-pass filter for organic G-Orb motion
+  // 3D Accelerometer orthonormal mount basis + smooth low-pass filter
   const rawGravityAccRef = useRef<{ x: number; y: number; z: number }>({ x: 0, y: 0, z: 9.81 });
-  const mountZeroRef = useRef<{ x: number; y: number; z: number } | null>(null);
+  const gravityEstimateRef = useRef<{ x: number; y: number; z: number } | null>(null);
+  const mountBasisRef = useRef<MountBasis>(createDefaultBasis());
   const smoothedGRef = useRef<{ gLat: number; gLong: number }>({ gLat: 0, gLong: 0 });
+  const isStraightAccelRef = useRef<boolean>(false);
 
   useEffect(() => {
     liveSnapshotRef.current = live;
@@ -135,6 +168,14 @@ export function App() {
   useEffect(() => {
     keepScreenOnRef.current = db.vehicle.keepScreenOnDuringDrive;
   }, [db.vehicle.keepScreenOnDuringDrive]);
+
+  useEffect(() => {
+    assistPrefsRef.current = {
+      enabled: db.vehicle.assistEnabled,
+      showText: db.vehicle.assistShowText,
+      speakVoice: db.vehicle.assistSpeakVoice,
+    };
+  }, [db.vehicle.assistEnabled, db.vehicle.assistShowText, db.vehicle.assistSpeakVoice]);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -168,6 +209,81 @@ export function App() {
     () => analyzeLearnedMap(db.trips, db.placeOverrides),
     [db.trips, db.placeOverrides]
   );
+
+  const commuteCorridor = useMemo(
+    () =>
+      learnedMap.corridors.find((c) => c.isCommute && c.bestSlot) ??
+      learnedMap.corridors.find((c) => c.bestSlot) ??
+      null,
+    [learnedMap.corridors]
+  );
+
+  const bestDepartureHint: BestDepartureHint | null = useMemo(() => {
+    if (!commuteCorridor || !commuteCorridor.bestSlot) return null;
+    const savedMin =
+      commuteCorridor.worstSlot &&
+      commuteCorridor.worstSlot.avgDurationMin > commuteCorridor.bestSlot.avgDurationMin
+        ? commuteCorridor.worstSlot.avgDurationMin - commuteCorridor.bestSlot.avgDurationMin
+        : 0;
+    return {
+      label: commuteCorridor.label,
+      timeText: commuteCorridor.bestSlot.label,
+      savedMinText: savedMin >= 0.8 ? `Ø −${formatDeNumber(savedMin, 0)} Min` : null,
+    };
+  }, [commuteCorridor]);
+
+  // Honest commute fuel range warning (checks remaining km vs learned commute round-trip * 2)
+  const commuteRangeWarning = useMemo(() => {
+    if (!commuteCorridor || fuelAnalytics.estimatedRemainingRangeKm === null) return null;
+    const roundTripKm = commuteCorridor.avgDistanceKm * 2;
+    if (roundTripKm < 3) return null;
+    if (fuelAnalytics.estimatedRemainingRangeKm < roundTripKm * 1.05) {
+      return `Restreichweite (~${fuelAnalytics.estimatedRemainingRangeKm} km) reicht voraussichtlich nicht für Hin- & Rückweg (${formatDeNumber(roundTripKm, 1)} km).`;
+    }
+    return null;
+  }, [commuteCorridor, fuelAnalytics.estimatedRemainingRangeKm]);
+
+  // Sync native Android Homescreen Widget + Quick Settings context
+  useEffect(() => {
+    const rangeText =
+      fuelAnalytics.estimatedRemainingRangeKm !== null
+        ? `${fuelAnalytics.estimatedRemainingRangeKm} km`
+        : '— km';
+    const tankText =
+      fuelAnalytics.estimatedRemainingLiters !== null
+        ? `${formatDeNumber(fuelAnalytics.estimatedRemainingLiters, 1)} L`
+        : `${db.vehicle.tankCapacityLiters} L`;
+    const subText = bestDepartureHint
+      ? `Beste Abfahrt ${bestDepartureHint.timeText} Uhr`
+      : `${db.vehicle.make} ${db.vehicle.modelName}`.trim();
+    syncNativeWidget(rangeText, tankText, subText);
+  }, [
+    bestDepartureHint,
+    db.vehicle.make,
+    db.vehicle.modelName,
+    db.vehicle.tankCapacityLiters,
+    fuelAnalytics.estimatedRemainingLiters,
+    fuelAnalytics.estimatedRemainingRangeKm,
+  ]);
+
+  // Sync optional local Android morning departure notification
+  useEffect(() => {
+    if (!db.vehicle.morningNotificationEnabled || !commuteCorridor?.bestSlot) {
+      syncMorningReminder(false, 7, 0, 'Telematik', '');
+      return;
+    }
+    const [hh, mm] = commuteCorridor.bestSlot.label.split(':').map(Number);
+    const totalMin = Math.max(0, (hh || 7) * 60 + (mm || 0) - 15);
+    const notifyH = Math.floor(totalMin / 60);
+    const notifyM = totalMin % 60;
+    syncMorningReminder(
+      true,
+      notifyH,
+      notifyM,
+      `Beste Abfahrt: ${commuteCorridor.bestSlot.label} Uhr`,
+      `${commuteCorridor.label} · ${commuteCorridor.bestSlot.greenWavePct} % Grün laut deinen Fahrten.`
+    );
+  }, [commuteCorridor, db.vehicle.morningNotificationEnabled]);
 
   // Screen Wake Lock + Native Android FLAG_KEEP_SCREEN_ON
   const acquireWakeLock = useCallback(async () => {
@@ -227,12 +343,21 @@ export function App() {
         currentCoordsRef.current = { lat: 50.1109, lng: 8.6821, alt: 112 };
       }
 
+      const startSpeed = liveSnapshotRef.current.speedKmh;
+      const alreadyMoving = targetMode === 'simulation' || startSpeed >= 7;
+      departureConfirmedRef.current = alreadyMoving;
+      departureAnchorRef.current =
+        currentCoordsRef.current.lat !== 0 || currentCoordsRef.current.lng !== 0
+          ? { lat: currentCoordsRef.current.lat, lng: currentCoordsRef.current.lng }
+          : null;
+
+      preRollBufferRef.current = [];
       pointsRef.current = [
         {
           lat: currentCoordsRef.current.lat,
           lng: currentCoordsRef.current.lng,
           alt: currentCoordsRef.current.alt,
-          speedKmh: Math.round(liveSnapshotRef.current.speedKmh),
+          speedKmh: Math.round(startSpeed),
           gLong: 0,
           gLat: 0,
           timestampOffsetSec: 0,
@@ -240,6 +365,7 @@ export function App() {
       ];
       eventsRef.current = [];
       standstillSecRef.current = 0;
+      lastSpokenAtRef.current.clear();
       simProfileRef.current = 'cruise';
       void acquireWakeLock();
 
@@ -247,8 +373,10 @@ export function App() {
       setLive((prev) => ({
         ...prev,
         isRecording: true,
+        waitingForDeparture: !alreadyMoving,
         sourceMode: targetMode,
         autoStartedByRoutine: fromAutostart,
+        activeAssistAlert: null,
         peakBrakeG: 0,
         peakAccelG: 0,
         peakCornerG: 0,
@@ -279,9 +407,14 @@ export function App() {
     const movingSamples = pts.filter((p) => p.speedKmh >= 5).length;
 
     const resetLive = () => {
+      departureConfirmedRef.current = false;
+      departureAnchorRef.current = null;
+      preRollBufferRef.current = [];
       setLive((prev) => ({
         ...prev,
         isRecording: false,
+        waitingForDeparture: false,
+        activeAssistAlert: null,
         sourceMode:
           typeof navigator !== 'undefined' && 'geolocation' in navigator ? 'gps' : 'simulation',
         autoStartedByRoutine: false,
@@ -292,6 +425,13 @@ export function App() {
         autoStopCountdownSec: null,
       }));
     };
+
+    // If ended while still waiting for actual departure, don't pollute logs
+    if (snap.waitingForDeparture) {
+      resetLive();
+      showToast('Keine Abfahrt erkannt – nichts gespeichert');
+      return;
+    }
 
     // STRICT HONEST CHECK: never save short/stationary tests with fake 0.2 km / Score 92!
     if (
@@ -343,6 +483,8 @@ export function App() {
       }
     }
 
+    const mountedTire = db.tires.find((t) => t.isMounted) ?? null;
+
     const newTrip: TripRecord = {
       id: `trip-${Date.now()}`,
       dateIso: new Date().toISOString(),
@@ -367,6 +509,8 @@ export function App() {
       notes: '',
       points: pts,
       events: evs,
+      tireSetId: mountedTire?.id ?? null,
+      tireSeason: mountedTire?.season,
     };
 
     const endCoords = { ...currentCoordsRef.current };
@@ -383,20 +527,21 @@ export function App() {
           ? { ...t, accumulatedKm: Number((t.accumulatedKm + rawDistKm).toFixed(1)) }
           : t
       ),
-      parking: hasValidCoords
-        ? {
-            savedAtIso: new Date().toISOString(),
-            lat: endCoords.lat,
-            lng: endCoords.lng,
-            addressHint:
-              snap.sourceMode === 'simulation'
-                ? 'Parkposition (Test-Ende)'
-                : 'Letzte GPS-Parkposition',
-            levelOrSpotNote: oldDb.parking?.levelOrSpotNote ?? '',
-            ticketExpiresAtIso: null,
-            photoDataUrl: oldDb.parking?.photoDataUrl ?? null,
-          }
-        : oldDb.parking,
+      parking:
+        oldDb.vehicle.autoParkOnTripEnd && hasValidCoords
+          ? {
+              savedAtIso: new Date().toISOString(),
+              lat: endCoords.lat,
+              lng: endCoords.lng,
+              addressHint:
+                snap.sourceMode === 'simulation'
+                  ? 'Parkposition (Test-Ende)'
+                  : 'Automatisch beim Fahrtende',
+              levelOrSpotNote: '',
+              ticketExpiresAtIso: null,
+              photoDataUrl: null,
+            }
+          : oldDb.parking,
       trips: [newTrip, ...oldDb.trips],
     }));
 
@@ -408,6 +553,7 @@ export function App() {
         : `Fahrt gespeichert · ${formatDeNumber(rawDistKm, 1)} km`
     );
   }, [
+    db.tires,
     db.vehicle.nonFuelCostPerKmEur,
     fuelAnalytics.avgPricePerLiter,
     learnedMap.places,
@@ -415,11 +561,12 @@ export function App() {
     showToast,
   ]);
 
-  // URL ?autostart=1 or APK launch auto-start (only after onboarding completed)
+  // URL ?autostart=1, APK StartDriveActivity / Widget / Tile / Routine intent, or app-launch toggle
   useEffect(() => {
     if (!db.hasCompletedSetup) return undefined;
     const params = new URLSearchParams(window.location.search);
-    if (params.get('autostart') === '1' || db.vehicle.autoStartOnAppLaunch) {
+    const nativeIntent = consumeNativeStartDriveIntent();
+    if (nativeIntent || params.get('autostart') === '1' || db.vehicle.autoStartOnAppLaunch) {
       const hasGeo = 'geolocation' in navigator;
       const id = window.setTimeout(() => {
         startTrip(hasGeo ? 'gps' : 'simulation', true);
@@ -429,6 +576,21 @@ export function App() {
     return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Listen for live native intents while the app is already running in background
+  useEffect(() => {
+    const onNativeStart = () => {
+      if (!db.hasCompletedSetup) return;
+      startTrip('gps' in navigator || 'geolocation' in navigator ? 'gps' : 'simulation', true);
+    };
+    const onOpenFuel = () => setActiveTab('fuel');
+    window.addEventListener('telematikStartDrive', onNativeStart);
+    window.addEventListener('telematikOpenFuel', onOpenFuel);
+    return () => {
+      window.removeEventListener('telematikStartDrive', onNativeStart);
+      window.removeEventListener('telematikOpenFuel', onOpenFuel);
+    };
+  }, [db.hasCompletedSetup, startTrip]);
 
   // ALWAYS-ON LIVE GPS + 3D G-SENSOR WHEN IN GPS MODE
   useEffect(() => {
@@ -492,6 +654,18 @@ export function App() {
           }
           currentCoordsRef.current = { lat, lng, alt };
 
+          // Detect straight-line acceleration for automatic 3D mount calibration
+          const prevM = prevGpsMotionRef.current;
+          const dtSec = prevM.timeMs > 0 ? Math.max(0.2, (nowMs - prevM.timeMs) / 1000) : 1;
+          const accelKmhPerSec = (speedKmh - prevM.speedKmh) / dtSec;
+          const headingDiff =
+            computedHeading !== null && prevM.headingDeg !== null
+              ? Math.abs((((computedHeading - prevM.headingDeg) % 360) + 540) % 360 - 180)
+              : 0;
+          isStraightAccelRef.current =
+            speedKmh >= 6 && accelKmhPerSec >= 1.8 && headingDiff <= 10 && accM <= 35;
+          prevGpsMotionRef.current = { speedKmh, headingDeg: computedHeading, timeMs: nowMs };
+
           // Auto-Start luminous nebula orb driving mode at >= 12 km/h
           if (
             !recordingGuardRef.current &&
@@ -510,7 +684,10 @@ export function App() {
             speedKmh,
             altitudeM: alt,
             gradePercent: grade,
-            distanceKm: prev.isRecording ? prev.distanceKm + deltaKm : prev.distanceKm,
+            distanceKm:
+              prev.isRecording && !prev.waitingForDeparture
+                ? prev.distanceKm + deltaKm
+                : prev.distanceKm,
           }));
         },
         (err) => {
@@ -530,34 +707,48 @@ export function App() {
       const inc = ev.accelerationIncludingGravity;
       const lin = ev.acceleration;
 
-      let gx = 0;
-      let gy = 0;
-
+      let rawLin: { x: number; y: number; z: number } | null = null;
       if (inc && inc.x !== null && inc.y !== null && inc.z !== null) {
         rawGravityAccRef.current = { x: inc.x, y: inc.y, z: inc.z };
-
-        if (mountZeroRef.current === null) {
-          mountZeroRef.current = { x: inc.x, y: inc.y, z: inc.z };
+        if (gravityEstimateRef.current === null) {
+          gravityEstimateRef.current = { x: inc.x, y: inc.y, z: inc.z };
+          mountBasisRef.current = buildBasisFromGravity(gravityEstimateRef.current);
         } else {
-          mountZeroRef.current = {
-            x: mountZeroRef.current.x * 0.992 + inc.x * 0.008,
-            y: mountZeroRef.current.y * 0.992 + inc.y * 0.008,
-            z: mountZeroRef.current.z * 0.992 + inc.z * 0.008,
+          // Very slow gravity tracker (only when nearly stationary or cruising steadily)
+          const alpha = isStraightAccelRef.current ? 0.001 : 0.006;
+          gravityEstimateRef.current = {
+            x: gravityEstimateRef.current.x * (1 - alpha) + inc.x * alpha,
+            y: gravityEstimateRef.current.y * (1 - alpha) + inc.y * alpha,
+            z: gravityEstimateRef.current.z * (1 - alpha) + inc.z * alpha,
           };
+          if (!mountBasisRef.current.isForwardCalibrated) {
+            mountBasisRef.current = buildBasisFromGravity(gravityEstimateRef.current);
+          }
         }
-
-        const dx = (inc.x - mountZeroRef.current.x) / 9.81;
-        const dy = (inc.y - mountZeroRef.current.y) / 9.81;
-        const dz = (inc.z - mountZeroRef.current.z) / 9.81;
-        const zDominant = Math.abs(mountZeroRef.current.y) > Math.abs(mountZeroRef.current.z);
-        gx = dx;
-        gy = zDominant ? dz : (dy + dz) * 0.72;
+        rawLin = {
+          x: inc.x - gravityEstimateRef.current.x,
+          y: inc.y - gravityEstimateRef.current.y,
+          z: inc.z - gravityEstimateRef.current.z,
+        };
       } else if (lin && lin.x !== null && lin.y !== null) {
-        gx = lin.x / 9.81;
-        gy = (lin.y + (lin.z ?? 0) * 0.7) / 9.81;
+        rawLin = { x: lin.x, y: lin.y, z: lin.z ?? 0 };
       } else {
         return;
       }
+
+      // Automatically lock onto the vehicle's true forward axis on first straight accelerations
+      if (isStraightAccelRef.current && rawLin) {
+        mountBasisRef.current = refineForwardAxis(
+          mountBasisRef.current,
+          rawLin,
+          true,
+          true
+        );
+      }
+
+      const projected = projectToVehicleG(rawLin, mountBasisRef.current);
+      const gx = projected.gLat;
+      const gy = projected.gLong;
 
       // Smooth organic low-pass filter so the glowing orb glides fluidly
       const smLat = smoothedGRef.current.gLat * 0.72 + gx * 0.28;
@@ -580,17 +771,21 @@ export function App() {
         ...prev,
         gLat: cleanLat,
         gLong: cleanLong,
+        isMountCalibrated: mountBasisRef.current.isForwardCalibrated,
+        mountTiltDeg: mountBasisRef.current.tiltAngleDeg,
+        mountCalibrationSamples: mountBasisRef.current.calibratedSamples,
         peakBrakeG:
-          prev.isRecording && cleanLong < 0
+          prev.isRecording && !prev.waitingForDeparture && cleanLong < 0
             ? Math.max(prev.peakBrakeG, Math.abs(cleanLong))
             : prev.peakBrakeG,
         peakAccelG:
-          prev.isRecording && cleanLong > 0
+          prev.isRecording && !prev.waitingForDeparture && cleanLong > 0
             ? Math.max(prev.peakAccelG, cleanLong)
             : prev.peakAccelG,
-        peakCornerG: prev.isRecording
-          ? Math.max(prev.peakCornerG, Math.abs(cleanLat))
-          : prev.peakCornerG,
+        peakCornerG:
+          prev.isRecording && !prev.waitingForDeparture
+            ? Math.max(prev.peakCornerG, Math.abs(cleanLat))
+            : prev.peakCornerG,
       }));
     };
 
@@ -617,6 +812,57 @@ export function App() {
     const timer = window.setInterval(() => {
       setLive((prev) => {
         if (!prev.isRecording) return prev;
+
+        // =================================================================
+        // PRE-ROLL DEPARTURE DETECTION (trims initial idle wait automatically)
+        // =================================================================
+        if (prev.waitingForDeparture && prev.sourceMode === 'gps') {
+          const coords = currentCoordsRef.current;
+          if (!departureAnchorRef.current && (coords.lat !== 0 || coords.lng !== 0)) {
+            departureAnchorRef.current = { lat: coords.lat, lng: coords.lng };
+          }
+          const dispM =
+            departureAnchorRef.current && (coords.lat !== 0 || coords.lng !== 0)
+              ? haversineKm(
+                  departureAnchorRef.current.lat,
+                  departureAnchorRef.current.lng,
+                  coords.lat,
+                  coords.lng
+                ) * 1000
+              : 0;
+
+          preRollBufferRef.current.push({
+            lat: Number(coords.lat.toFixed(5)),
+            lng: Number(coords.lng.toFixed(5)),
+            alt: Math.round(prev.altitudeM),
+            speedKmh: Math.round(prev.speedKmh),
+            gLong: prev.gLong,
+            gLat: prev.gLat,
+            timestampOffsetSec: 0,
+          });
+          if (preRollBufferRef.current.length > 3) {
+            preRollBufferRef.current.shift();
+          }
+
+          if (prev.speedKmh >= 7 || dispM >= 35) {
+            // Actual departure confirmed -> drop earlier idle wait & seed clean 2s lead-in!
+            departureConfirmedRef.current = true;
+            pointsRef.current = preRollBufferRef.current.map((p, idx) => ({
+              ...p,
+              timestampOffsetSec: idx,
+            }));
+            preRollBufferRef.current = [];
+            return {
+              ...prev,
+              waitingForDeparture: false,
+              elapsedSec: 0,
+              idleSec: 0,
+              distanceKm: dispM >= 35 ? Number((dispM / 1000).toFixed(3)) : 0,
+              autoStopCountdownSec: null,
+            };
+          }
+          return prev;
+        }
 
         const nextElapsed = prev.elapsedSec + 1;
         let speedKmh = prev.speedKmh;
@@ -709,6 +955,70 @@ export function App() {
           }
         }
 
+        // =================================================================
+        // LIVE LEARNED TRAFFIC-LIGHT & CURVE ASSISTANT (Text / Voice split)
+        // =================================================================
+        let activeAssistAlert: AssistAlert | null = null;
+        const ap = assistPrefsRef.current;
+        if (
+          ap.enabled &&
+          prev.sourceMode === 'gps' &&
+          speedKmh >= 18 &&
+          prev.headingDeg !== null &&
+          (currentCoordsRef.current.lat !== 0 || currentCoordsRef.current.lng !== 0)
+        ) {
+          const cLat = currentCoordsRef.current.lat;
+          const cLng = currentCoordsRef.current.lng;
+          const hdg = prev.headingDeg;
+          const isAhead = (lat: number, lng: number) => {
+            const brg = computeBearingDeg(cLat, cLng, lat, lng);
+            const diff = Math.abs((((brg - hdg) % 360) + 540) % 360 - 180);
+            return diff <= 52;
+          };
+
+          let bestDist = Infinity;
+          for (const tl of learnedMap.trafficLights) {
+            const dM = haversineKm(cLat, cLng, tl.lat, tl.lng) * 1000;
+            if (dM >= 60 && dM <= 260 && dM < bestDist && isAhead(tl.lat, tl.lng)) {
+              bestDist = dM;
+              const roundedM = Math.round(dM / 10) * 10;
+              activeAssistAlert = {
+                id: tl.id,
+                kind: 'light',
+                text: `Ampel · ${roundedM} m`,
+                speechText: `Ampel in ${roundedM} Metern`,
+                distanceM: roundedM,
+              };
+            }
+          }
+          if (!activeAssistAlert) {
+            for (const cv of learnedMap.curves) {
+              if (cv.severity === 'leicht') continue;
+              const dM = haversineKm(cLat, cLng, cv.lat, cv.lng) * 1000;
+              if (dM >= 45 && dM <= 180 && dM < bestDist && isAhead(cv.lat, cv.lng)) {
+                bestDist = dM;
+                const roundedM = Math.round(dM / 10) * 10;
+                activeAssistAlert = {
+                  id: cv.id,
+                  kind: 'curve',
+                  text: `${cv.direction === 'Links' ? 'Linkskurve' : 'Rechtskurve'} · ${roundedM} m`,
+                  speechText: `${cv.severity === 'scharf' ? 'Scharfe ' : ''}${cv.direction === 'Links' ? 'Linkskurve' : 'Rechtskurve'} in ${roundedM} Metern`,
+                  distanceM: roundedM,
+                };
+              }
+            }
+          }
+
+          if (activeAssistAlert && ap.speakVoice) {
+            const nowMs = Date.now();
+            const lastMs = lastSpokenAtRef.current.get(activeAssistAlert.id) ?? 0;
+            if (nowMs - lastMs >= 40000) {
+              lastSpokenAtRef.current.set(activeAssistAlert.id, nowMs);
+              speakNativeOrWeb(activeAssistAlert.speechText);
+            }
+          }
+        }
+
         const warmupPct = Math.min(
           100,
           Math.max(prev.warmupProgressPct, (distKm / 5.5) * 70 + (nextElapsed / 420) * 30)
@@ -757,6 +1067,7 @@ export function App() {
           distanceKm: distKm,
           gLong,
           gLat,
+          activeAssistAlert,
           peakBrakeG: gLong < 0 ? Math.max(prev.peakBrakeG, Math.abs(gLong)) : prev.peakBrakeG,
           peakAccelG: gLong > 0 ? Math.max(prev.peakAccelG, gLong) : prev.peakAccelG,
           peakCornerG: Math.max(prev.peakCornerG, Math.abs(gLat)),
@@ -777,6 +1088,8 @@ export function App() {
     db.vehicle.baselineConsumptionL100,
     db.vehicle.nonFuelCostPerKmEur,
     fuelAnalytics.avgPricePerLiter,
+    learnedMap.curves,
+    learnedMap.trafficLights,
     live.isRecording,
   ]);
 
@@ -864,15 +1177,18 @@ export function App() {
   };
 
   const handleCalibrateMount = () => {
-    mountZeroRef.current = { ...rawGravityAccRef.current };
+    gravityEstimateRef.current = { ...rawGravityAccRef.current };
+    mountBasisRef.current = buildBasisFromGravity(gravityEstimateRef.current);
     smoothedGRef.current = { gLat: 0, gLong: 0 };
     setLive((prev) => ({
       ...prev,
       gLat: 0,
       gLong: 0,
       isMountCalibrated: true,
+      mountTiltDeg: mountBasisRef.current.tiltAngleDeg,
+      mountCalibrationSamples: mountBasisRef.current.calibratedSamples,
     }));
-    showToast('0,00 g kalibriert');
+    showToast(`0,00 g kalibriert (${mountBasisRef.current.tiltAngleDeg}° Neigung)`);
   };
 
   const handleSaveCurrentParking = () => {
@@ -1213,6 +1529,9 @@ export function App() {
             vehicle={db.vehicle}
             fuelAnalytics={fuelAnalytics}
             avgScore={avgScore}
+            bestDepartureHint={bestDepartureHint}
+            commuteRangeWarning={commuteRangeWarning}
+            onOpenMapTab={() => setActiveTab('map')}
             onStartTrip={(m) => startTrip(m, false)}
             onStopTrip={stopAndSaveTrip}
             onCalibrateMount={handleCalibrateMount}
@@ -1228,6 +1547,7 @@ export function App() {
             vehicle={db.vehicle}
             fuelEntries={db.fuelEntries}
             analytics={fuelAnalytics}
+            commuteRangeWarning={commuteRangeWarning}
             onAddFuelEntry={handleAddFuelEntry}
             onDeleteFuelEntry={handleDeleteFuelEntry}
             onSyncTankLiters={handleSyncTankLiters}
@@ -1236,7 +1556,9 @@ export function App() {
 
         {activeTab === 'trips' && (
           <TripsScoreView
+            vehicleName={`${db.vehicle.make} ${db.vehicle.modelName}`.trim()}
             trips={db.trips}
+            trashedTrips={db.trashedTrips}
             onUpdateTripCategory={(id, category: TripCategory) =>
               setDb((old) => ({
                 ...old,
@@ -1250,8 +1572,44 @@ export function App() {
               }))
             }
             onDeleteTrip={(id) => {
-              setDb((old) => ({ ...old, trips: old.trips.filter((t) => t.id !== id) }));
-              showToast('Fahrt gelöscht');
+              setDb((old) => {
+                const found = old.trips.find((t) => t.id === id);
+                if (!found) return old;
+                return {
+                  ...old,
+                  trips: old.trips.filter((t) => t.id !== id),
+                  trashedTrips: [
+                    { trip: found, deletedAtIso: new Date().toISOString() },
+                    ...old.trashedTrips,
+                  ],
+                };
+              });
+              showToast('In Papierkorb verschoben (30 Tage)');
+            }}
+            onRestoreTrashedTrip={(id) => {
+              setDb((old) => {
+                const entry = old.trashedTrips.find((x) => x.trip.id === id);
+                if (!entry) return old;
+                return {
+                  ...old,
+                  trashedTrips: old.trashedTrips.filter((x) => x.trip.id !== id),
+                  trips: [entry.trip, ...old.trips].sort((a, b) =>
+                    b.dateIso.localeCompare(a.dateIso)
+                  ),
+                };
+              });
+              showToast('Fahrt wiederhergestellt');
+            }}
+            onDeleteTrashedPermanently={(id) => {
+              setDb((old) => ({
+                ...old,
+                trashedTrips: old.trashedTrips.filter((x) => x.trip.id !== id),
+              }));
+              showToast('Endgültig gelöscht');
+            }}
+            onEmptyTrash={() => {
+              setDb((old) => ({ ...old, trashedTrips: [] }));
+              showToast('Papierkorb geleert');
             }}
           />
         )}
@@ -1272,8 +1630,12 @@ export function App() {
             vehicle={db.vehicle}
             maintenance={db.maintenance}
             tires={db.tires}
+            trips={db.trips}
             parking={db.parking}
             currentCoords={userGpsCoords}
+            mountTiltDeg={live.mountTiltDeg}
+            isMountForwardCalibrated={live.isMountCalibrated}
+            onCalibrateMount={handleCalibrateMount}
             onUpdateVehicle={handleUpdateVehicle}
             onApplyPreset={handleApplyPreset}
             onMarkMaintenanceDone={handleMarkMaintenanceDone}
@@ -1287,7 +1649,11 @@ export function App() {
               setCrashModalOpen(true);
             }}
             onImportDatabase={(imported) => {
-              setDb({ ...imported, hasCompletedSetup: true });
+              setDb({
+                ...imported,
+                trashedTrips: imported.trashedTrips ?? [],
+                hasCompletedSetup: true,
+              });
               showToast('Backup geladen');
             }}
             onResetAllData={() => {

@@ -111,7 +111,7 @@ jobs:
           generate_release_notes: true
           body: |
             ### Downloads für Samsung Galaxy S24 Ultra (100 % Offline, ohne Cloud)
-            - **`telematik-v${{ steps.meta.outputs.version }}.apk`** *(Empfohlen)* – Direkt auf dem Galaxy S24 Ultra installierbare Android-App (**Telematik**) mit festem Release-Zertifikat (`v1 + v2 + v3`), eigenem App-Icon, Live-GPS ab Start und nativer Unterstützung für **Samsung Modi & Routinen** (*„Apps → App öffnen → Telematik“*).
+            - **`telematik-v${{ steps.meta.outputs.version }}.apk`** *(Empfohlen)* – Direkt auf dem Galaxy S24 Ultra installierbare Android-App (**Telematik**) mit festem Release-Zertifikat (`v1 + v2 + v3`), **zentriertem Gold-App-Icon**, Homescreen-Widget, Schnelleinstellungs-Kachel, Live-GPS ab Start und eigenem Starter **`Telematik · Fahrt starten`** für **Samsung Modi & Routinen** (*„App öffnen → Telematik · Fahrt starten“*).
             - **`telematik-offline-v${{ steps.meta.outputs.version }}.html`** – Komplette App in einer einzigen Offline-HTML-Datei.
             - **`telematik-pwa-v${{ steps.meta.outputs.version }}.zip`** – Fertig gebautes Offline-PWA-Paket inkl. Service Worker.
           files: |

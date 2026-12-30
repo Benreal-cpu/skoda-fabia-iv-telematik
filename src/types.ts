@@ -72,6 +72,13 @@ export interface TripRecord {
   notes: string;
   points: RoutePoint[];
   events: TelemetryEvent[];
+  tireSetId?: string | null;
+  tireSeason?: 'Sommer' | 'Winter' | 'Ganzjahr';
+}
+
+export interface TrashedTrip {
+  trip: TripRecord;
+  deletedAtIso: string;
 }
 
 export interface FuelEntry {
@@ -211,6 +218,11 @@ export interface VehicleProfile {
   keepScreenOnDuringDrive: boolean;
   autoStartOnAppLaunch: boolean;
   autoRecordAbove12Kmh: boolean;
+  autoParkOnTripEnd: boolean;
+  assistEnabled: boolean;
+  assistShowText: boolean;
+  assistSpeakVoice: boolean;
+  morningNotificationEnabled: boolean;
   manualTankLiters: number | null;
   manualTankSyncOdometerKm: number | null;
 }
@@ -332,6 +344,7 @@ export interface AppDatabase {
   hasCompletedSetup: boolean;
   vehicle: VehicleProfile;
   trips: TripRecord[];
+  trashedTrips: TrashedTrip[];
   fuelEntries: FuelEntry[];
   maintenance: MaintenanceItem[];
   tires: TireSet[];

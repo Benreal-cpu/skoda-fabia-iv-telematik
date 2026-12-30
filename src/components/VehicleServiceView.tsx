@@ -22,6 +22,7 @@ import type {
   MaintenanceItem,
   ParkingSpot,
   TireSet,
+  TripRecord,
   VehicleCatalog,
   VehiclePreset,
   VehicleProfile,
@@ -43,8 +44,13 @@ import {
   formatCompassDirection,
   formatDeNumber,
   haversineKm,
+  openNativeAppSettings,
+  openNativeBatterySettings,
+  readSystemHealth,
   shareOrDownloadFile,
+  speakNativeOrWeb,
 } from '../utils/telemetry';
+import { computeTireSeasonStats } from '../utils/exports';
 import { CarModel3D } from './CarModel3D';
 
 export const RescueCardSvg: React.FC<{ vehicle?: VehicleProfile }> = ({ vehicle }) => {
@@ -132,8 +138,12 @@ interface VehicleServiceViewProps {
   vehicle: VehicleProfile;
   maintenance: MaintenanceItem[];
   tires: TireSet[];
+  trips: TripRecord[];
   parking: ParkingSpot | null;
   currentCoords: { lat: number; lng: number } | null;
+  mountTiltDeg: number;
+  isMountForwardCalibrated: boolean;
+  onCalibrateMount: () => void;
   onUpdateVehicle: (patch: Partial<VehicleProfile>) => void;
   onApplyPreset: (preset: VehiclePreset) => void;
   onMarkMaintenanceDone: (id: string) => void;
@@ -174,8 +184,12 @@ export const VehicleServiceView: React.FC<VehicleServiceViewProps> = ({
   vehicle,
   maintenance,
   tires,
+  trips,
   parking,
   currentCoords,
+  mountTiltDeg,
+  isMountForwardCalibrated,
+  onCalibrateMount,
   onUpdateVehicle,
   onApplyPreset,
   onMarkMaintenanceDone,
@@ -190,6 +204,8 @@ export const VehicleServiceView: React.FC<VehicleServiceViewProps> = ({
   const [subTab, setSubTab] = useState<VehicleSubTab>('overview');
   const [loadedMode, setLoadedMode] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const tireSeasonStats = useMemo(() => computeTireSeasonStats(trips), [trips]);
+  const [systemHealth, setSystemHealth] = useState(() => readSystemHealth());
   const [catalogModalOpen, setCatalogModalOpen] = useState(false);
   const [catalogQuery, setCatalogQuery] = useState('');
   const [isRefreshingCatalog, setIsRefreshingCatalog] = useState(false);
@@ -847,6 +863,41 @@ export const VehicleServiceView: React.FC<VehicleServiceViewProps> = ({
               </div>
             </section>
           )}
+
+          {/* Sommer- vs. Winterreifen-Vergleich */}
+          <section className="card form-stack">
+            <div className="card-header" style={{ marginBottom: 0 }}>
+              <div>
+                <h2 className="card-title">Reifen-Vergleich</h2>
+                <p className="card-sub">
+                  Jede neue Fahrt wird automatisch dem aktiven Reifensatz zugeordnet.
+                </p>
+              </div>
+            </div>
+            {tireSeasonStats.length === 0 ? (
+              <p style={{ fontSize: '0.82rem', color: 'var(--text-2)', margin: 0 }}>
+                Noch keine zugeordneten Fahrten – starte deine erste Fahrt mit aktivem Sommer- oder
+                Winterreifensatz.
+              </p>
+            ) : (
+              <div className="stat-pair">
+                {tireSeasonStats.map((st) => (
+                  <div key={st.season} className="stat-box">
+                    <span className="label">{st.season}reifen</span>
+                    <div className="stat-box-val">
+                      {st.avgL100 !== null ? `${formatDeNumber(st.avgL100, 1)} L/100` : '—'}
+                    </div>
+                    <div className="stat-box-sub tabular">
+                      {st.tripCount} Fahrten · {formatDeNumber(st.totalKm, 1)} km
+                    </div>
+                    <div className="stat-box-sub tabular">
+                      Ø Score {st.avgScore ?? '—'} · Max {formatDeNumber(st.maxCornerG, 2)} g
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </>
       )}
 
@@ -919,7 +970,7 @@ export const VehicleServiceView: React.FC<VehicleServiceViewProps> = ({
                     Sofort beim App-Start fahren
                   </div>
                   <div style={{ fontSize: '0.78rem', color: 'var(--text-2)' }}>
-                    Ideal für Samsung Routine bei Kabel-Android Auto
+                    Wartet automatisch auf echte Abfahrt (entfernt Stehen am Anfang)
                   </div>
                 </div>
                 <button
@@ -937,6 +988,276 @@ export const VehicleServiceView: React.FC<VehicleServiceViewProps> = ({
                   <span className="switch-knob" />
                 </button>
               </div>
+
+              <div className="list-row">
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 650, fontSize: '0.9rem' }}>
+                    Parkplatz automatisch speichern
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-2)' }}>
+                    Merkt sich beim Fahrtende den letzten GPS-Standort
+                  </div>
+                </div>
+                <button
+                  id="toggle-auto-park"
+                  type="button"
+                  role="switch"
+                  aria-checked={vehicle.autoParkOnTripEnd}
+                  className={`switch ${vehicle.autoParkOnTripEnd ? 'on' : ''}`}
+                  onClick={() =>
+                    onUpdateVehicle({ autoParkOnTripEnd: !vehicle.autoParkOnTripEnd })
+                  }
+                >
+                  <span className="switch-knob" />
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* Fahr- & Ampel-Assistentin (Text & Sprache komplett getrennt!) */}
+          <section className="card form-stack">
+            <div className="card-header" style={{ marginBottom: 0 }}>
+              <div>
+                <h2 className="card-title">Fahr- &amp; Ampel-Assistentin</h2>
+                <p className="card-sub">
+                  Text &amp; Sprache lassen sich unabhängig voneinander schalten.
+                </p>
+              </div>
+            </div>
+            <div className="list-stack">
+              <div className="list-row">
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 650, fontSize: '0.9rem' }}>
+                    Assistentin aktiv (Ampeln &amp; Kurven)
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-2)' }}>
+                    Dezenter Rand-Impuls am Nebel-Punkt vor gelernten Stellen
+                  </div>
+                </div>
+                <button
+                  id="toggle-assist-enabled"
+                  type="button"
+                  role="switch"
+                  aria-checked={vehicle.assistEnabled}
+                  className={`switch ${vehicle.assistEnabled ? 'on' : ''}`}
+                  onClick={() => onUpdateVehicle({ assistEnabled: !vehicle.assistEnabled })}
+                >
+                  <span className="switch-knob" />
+                </button>
+              </div>
+
+              <div className="list-row">
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 650, fontSize: '0.9rem' }}>
+                    Kurzer Text-Hinweis im Fahrmodus
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-2)' }}>
+                    z. B. „Ampel · 180 m“ (unabhängig von Sprache)
+                  </div>
+                </div>
+                <button
+                  id="toggle-assist-text"
+                  type="button"
+                  role="switch"
+                  aria-checked={vehicle.assistShowText}
+                  className={`switch ${vehicle.assistShowText ? 'on' : ''}`}
+                  onClick={() => onUpdateVehicle({ assistShowText: !vehicle.assistShowText })}
+                >
+                  <span className="switch-knob" />
+                </button>
+              </div>
+
+              <div className="list-row">
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 650, fontSize: '0.9rem' }}>Sprachansage (TTS)</div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-2)' }}>
+                    Kurze Ansage auf Deutsch (unabhängig vom Text)
+                  </div>
+                </div>
+                <button
+                  id="toggle-assist-voice"
+                  type="button"
+                  role="switch"
+                  aria-checked={vehicle.assistSpeakVoice}
+                  className={`switch ${vehicle.assistSpeakVoice ? 'on' : ''}`}
+                  onClick={() => onUpdateVehicle({ assistSpeakVoice: !vehicle.assistSpeakVoice })}
+                >
+                  <span className="switch-knob" />
+                </button>
+              </div>
+
+              <div className="list-row">
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 650, fontSize: '0.9rem' }}>
+                    Morgen-Meldung „Beste Abfahrt“
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-2)' }}>
+                    Lokale Android-Benachrichtigung 15 Min vor bester Zeit
+                  </div>
+                </div>
+                <button
+                  id="toggle-morning-notify"
+                  type="button"
+                  role="switch"
+                  aria-checked={vehicle.morningNotificationEnabled}
+                  className={`switch ${vehicle.morningNotificationEnabled ? 'on' : ''}`}
+                  onClick={() =>
+                    onUpdateVehicle({
+                      morningNotificationEnabled: !vehicle.morningNotificationEnabled,
+                    })
+                  }
+                >
+                  <span className="switch-knob" />
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ alignSelf: 'flex-start' }}
+              onClick={() => speakNativeOrWeb('Ampel in 200 Metern.')}
+            >
+              Sprachansage testen
+            </button>
+          </section>
+
+          {/* Auto-Kalibrierung, Samsung Modi & Routinen + Akku/GPS-Check */}
+          <section className="card form-stack">
+            <div className="card-header" style={{ marginBottom: 0 }}>
+              <div>
+                <h2 className="card-title">Halterung, Routinen &amp; Akku</h2>
+                <p className="card-sub">Präzise Sensorik &amp; Hintergrund-Check</p>
+              </div>
+            </div>
+
+            <div className="stat-box" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+              <div>
+                <span className="label">Automatische Halterungs-Kalibrierung</span>
+                <div style={{ fontWeight: 660, fontSize: '0.9rem', marginTop: '2px' }}>
+                  {isMountForwardCalibrated
+                    ? `Aktiv (${mountTiltDeg}° Neigung)`
+                    : `Wartet auf erstes Anfahren (${mountTiltDeg}°)`}
+                </div>
+              </div>
+              <button type="button" className="btn btn-sm" onClick={onCalibrateMount}>
+                Nullen
+              </button>
+            </div>
+
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: '14px',
+                background: 'var(--bg)',
+                border: '1px solid var(--border)',
+                fontSize: '0.8rem',
+                color: 'var(--text-2)',
+              }}
+            >
+              <strong style={{ color: 'var(--text)' }}>Samsung Modi &amp; Routinen:</strong>
+              <br />
+              Wähle unter <em>App öffnen</em> den neuen Eintrag{' '}
+              <strong style={{ color: 'var(--accent-bright)' }}>Telematik · Fahrt starten</strong>{' '}
+              (z. B. bei <em>Android Auto</em>). Die App startet direkt im AMOLED-Fahrmodus und
+              schneidet unnötiges Stehen am Anfang automatisch ab.
+            </div>
+
+            <div className="list-stack">
+              <div className="list-row">
+                <div>
+                  <div style={{ fontWeight: 640, fontSize: '0.88rem' }}>
+                    Akku-Optimierung (One UI)
+                  </div>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--text-2)' }}>
+                    {systemHealth.isNativeAndroid
+                      ? systemHealth.ignoringBatteryOpt
+                        ? 'Nicht eingeschränkt – optimal für Hintergrund-GPS'
+                        : 'Empfohlen: Auf „Nicht eingeschränkt“ stellen'
+                      : 'Im Android-APK wird der Status live geprüft'}
+                  </div>
+                </div>
+                <span
+                  className={`chip ${
+                    systemHealth.ignoringBatteryOpt === true
+                      ? 'chip-ok'
+                      : systemHealth.ignoringBatteryOpt === false
+                        ? 'chip-warn'
+                        : ''
+                  }`}
+                >
+                  {systemHealth.ignoringBatteryOpt === true
+                    ? 'OK'
+                    : systemHealth.ignoringBatteryOpt === false
+                      ? 'Prüfen'
+                      : 'Web'}
+                </span>
+              </div>
+              <div className="list-row">
+                <div>
+                  <div style={{ fontWeight: 640, fontSize: '0.88rem' }}>
+                    Standortberechtigung (Genau)
+                  </div>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--text-2)' }}>
+                    {systemHealth.isNativeAndroid
+                      ? systemHealth.hasFineLocation
+                        ? 'Fein-GPS aktiv'
+                        : 'Standort fehlt – bitte freigeben'
+                      : 'Über Browser-Berechtigung verwaltet'}
+                  </div>
+                </div>
+                <span
+                  className={`chip ${
+                    systemHealth.hasFineLocation === true
+                      ? 'chip-ok'
+                      : systemHealth.hasFineLocation === false
+                        ? 'chip-bad'
+                        : ''
+                  }`}
+                >
+                  {systemHealth.hasFineLocation === true
+                    ? 'OK'
+                    : systemHealth.hasFineLocation === false
+                      ? 'Fehlt'
+                      : 'Web'}
+                </span>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  openNativeBatterySettings();
+                  window.setTimeout(() => setSystemHealth(readSystemHealth()), 600);
+                }}
+              >
+                Akku-Einstellungen
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  openNativeAppSettings();
+                  window.setTimeout(() => setSystemHealth(readSystemHealth()), 600);
+                }}
+              >
+                App- &amp; GPS-Rechte
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setSystemHealth(readSystemHealth())}
+              >
+                <RefreshCw size={13} />
+                Neu prüfen
+              </button>
+            </div>
+          </section>
+
+          <section className="card form-stack">
+            <div className="card-header" style={{ marginBottom: 0 }}>
+              <h2 className="card-title">Schwellenwerte</h2>
             </div>
 
             <div className="form-2col">

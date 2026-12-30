@@ -325,6 +325,116 @@ button {
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
+/* Soft contextual rim pulse on the AMOLED orb when approaching a learned light/curve */
+.nebula-assist-rim {
+  position: absolute;
+  width: min(86vw, 430px);
+  height: min(86vw, 430px);
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 360ms ease, box-shadow 360ms ease, transform 140ms ease-out;
+}
+
+.nebula-assist-rim.active-light {
+  opacity: 1;
+  box-shadow: 0 0 68px 10px rgba(245, 158, 11, 0.34), inset 0 0 42px rgba(245, 158, 11, 0.22);
+}
+
+.nebula-assist-rim.active-curve {
+  opacity: 1;
+  box-shadow: 0 0 68px 10px rgba(168, 85, 247, 0.32), inset 0 0 42px rgba(56, 189, 248, 0.20);
+}
+
+/* Short calm assistant text pill (independent of speech toggle) */
+.drive-assist-pill {
+  position: fixed;
+  top: calc(74px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10001;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(14, 17, 22, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fde68a;
+  font-size: 0.88rem;
+  font-weight: 660;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.drive-assist-pill.curve {
+  border-color: rgba(192, 132, 252, 0.38);
+  color: #e9d5ff;
+}
+
+/* Calm pre-roll departure wait hint */
+.drive-preroll-hint {
+  position: fixed;
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10001;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  color: rgba(243, 244, 246, 0.72);
+  font-size: 0.78rem;
+  font-weight: 560;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* Quiet best-departure row on home view */
+.best-departure-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 15px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.11) 0%, rgba(14, 165, 233, 0.06) 100%);
+  border: 1px solid rgba(52, 211, 153, 0.22);
+  font-size: 0.82rem;
+  color: var(--text);
+  text-align: left;
+}
+
+.car3d-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.car3d-chip {
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-2);
+  border-radius: 999px;
+  padding: 4px 7.5px;
+  font-size: 0.67rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.car3d-chip.active {
+  background: var(--accent-soft);
+  border-color: rgba(52, 211, 153, 0.42);
+  color: var(--accent-bright);
+}
+
 /* Idle Home Start Layout */
 .home-stack {
   display: flex;

@@ -411,10 +411,17 @@ export const IntelligenceMapView: React.FC<IntelligenceMapViewProps> = ({
           >
             <defs>
               <linearGradient id="routeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.6" />
-                <stop offset="50%" stopColor="#10b981" stopOpacity="0.7" />
-                <stop offset="100%" stopColor="#34d399" stopOpacity="0.6" />
+                <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.62" />
+                <stop offset="50%" stopColor="#10b981" stopOpacity="0.72" />
+                <stop offset="100%" stopColor="#34d399" stopOpacity="0.65" />
               </linearGradient>
+              <filter id="netGlow" x="-15%" y="-15%" width="130%" height="130%">
+                <feGaussianBlur stdDeviation="2.6" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
             </defs>
 
             {/* Subtle grid lines */}
@@ -439,7 +446,30 @@ export const IntelligenceMapView: React.FC<IntelligenceMapViewProps> = ({
               </React.Fragment>
             ))}
 
-            {/* All recorded routes layered as translucent gradient roads */}
+            {/* Glowing self-built road network heatmap (overlap = brighter!) */}
+            <g filter="url(#netGlow)" style={{ mixBlendMode: 'screen' }}>
+              {trips.map((t) => {
+                if (t.points.length < 2) return null;
+                const isHighlighted = activeCorridor?.tripIds.includes(t.id);
+                return (
+                  <polyline
+                    key={`halo-${t.id}`}
+                    fill="none"
+                    stroke={isHighlighted ? '#34d399' : '#38bdf8'}
+                    strokeOpacity={isHighlighted ? 0.24 : 0.14}
+                    strokeWidth={isHighlighted ? '7.5' : '4.5'}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    points={t.points
+                      .map((p) => {
+                        const pt = project(p.lat, p.lng);
+                        return `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`;
+                      })
+                      .join(' ')}
+                  />
+                );
+              })}
+            </g>
             {trips.map((t) => {
               if (t.points.length < 2) return null;
               const isHighlighted = activeCorridor?.tripIds.includes(t.id);
@@ -447,8 +477,8 @@ export const IntelligenceMapView: React.FC<IntelligenceMapViewProps> = ({
                 <polyline
                   key={t.id}
                   fill="none"
-                  stroke={isHighlighted ? 'url(#routeGrad)' : 'rgba(148,163,184,0.28)'}
-                  strokeWidth={isHighlighted ? '4' : '2.2'}
+                  stroke={isHighlighted ? 'url(#routeGrad)' : 'rgba(125,211,252,0.28)'}
+                  strokeWidth={isHighlighted ? '2.8' : '1.6'}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   points={t.points

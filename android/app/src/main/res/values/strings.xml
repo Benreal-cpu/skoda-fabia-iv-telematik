@@ -2,6 +2,11 @@
 <resources>
     <string name="app_name">Telematik</string>
     <string name="title_activity_main">Telematik</string>
+    <string name="title_activity_start_drive">Telematik · Fahrt starten</string>
     <string name="package_name">de.fabia4.telematik</string>
     <string name="custom_url_scheme">de.fabia4.telematik</string>
+    <string name="shortcut_start_drive_short">Fahrt starten</string>
+    <string name="shortcut_start_drive_long">Fahrt direkt im AMOLED-Modus starten</string>
+    <string name="shortcut_fuel_short">Tanken</string>
+    <string name="shortcut_fuel_long">Tankbuch &amp; Restreichweite öffnen</string>
 </resources>

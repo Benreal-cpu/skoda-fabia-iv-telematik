@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Crosshair, FlipHorizontal2, Play, Sparkles, Square } from 'lucide-react';
+import { AlertTriangle, Clock, Crosshair, FlipHorizontal2, Navigation, Play, Sparkles, Square } from 'lucide-react';
 import type { FuelAnalytics } from '../utils/telemetry';
 import { formatDeNumber } from '../utils/telemetry';
 import type { VehicleProfile } from '../types';
@@ -8,8 +8,17 @@ import { CarModel3D } from './CarModel3D';
 export type SensorSourceMode = 'gps' | 'simulation';
 export type SimProfile = 'cruise' | 'autobahn' | 'brake' | 'corner' | 'stopped';
 
+export interface AssistAlert {
+  id: string;
+  kind: 'light' | 'curve';
+  text: string;
+  speechText: string;
+  distanceM: number;
+}
+
 export interface LiveTelemetryState {
   isRecording: boolean;
+  waitingForDeparture: boolean;
   sourceMode: SensorSourceMode;
   autoStartedByRoutine: boolean;
   gpsAccuracyM: number | null;
@@ -21,6 +30,9 @@ export interface LiveTelemetryState {
   gLong: number;
   gLat: number;
   isMountCalibrated: boolean;
+  mountTiltDeg: number;
+  mountCalibrationSamples: number;
+  activeAssistAlert: AssistAlert | null;
   peakBrakeG: number;
   peakAccelG: number;
   peakCornerG: number;
@@ -36,11 +48,20 @@ export interface LiveTelemetryState {
   autoStopCountdownSec: number | null;
 }
 
+export interface BestDepartureHint {
+  label: string;
+  timeText: string;
+  savedMinText: string | null;
+}
+
 interface CockpitViewProps {
   live: LiveTelemetryState;
   vehicle: VehicleProfile;
   fuelAnalytics: FuelAnalytics;
   avgScore: number | null;
+  bestDepartureHint: BestDepartureHint | null;
+  commuteRangeWarning: string | null;
+  onOpenMapTab: () => void;
   onStartTrip: (mode?: SensorSourceMode) => void;
   onStopTrip: () => void;
   onCalibrateMount: () => void;
@@ -97,6 +118,9 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
   vehicle,
   fuelAnalytics,
   avgScore,
+  bestDepartureHint,
+  commuteRangeWarning,
+  onOpenMapTab,
   onStartTrip,
   onStopTrip,
   onCalibrateMount,
@@ -135,6 +159,7 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
 
   const totalG = Math.hypot(live.gLong, live.gLat);
   const breathScale = 1 + Math.min(0.18, totalG * 0.42);
+  const activeAlert = vehicle.assistEnabled ? live.activeAssistAlert : null;
 
   // =========================================================================
   // PURE #000000 AMOLED FULLSCREEN DRIVING MODE (NEBULA G-ORB + SPEED ONLY)
@@ -173,6 +198,17 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
           </div>
         )}
 
+        {/* Independent short assistant text pill (can be disabled separately from speech!) */}
+        {activeAlert && vehicle.assistShowText && (
+          <div
+            className={`drive-assist-pill ${activeAlert.kind === 'curve' ? 'curve' : ''}`}
+            role="status"
+          >
+            <Navigation size={14} />
+            <span>{activeAlert.text}</span>
+          </div>
+        )}
+
         {/* The Huge Soft Nebula G-Force Sphere on Pure AMOLED Black */}
         <div className={`nebula-anchor ${hudMirrored ? 'mirrored' : ''}`}>
           <div
@@ -182,6 +218,20 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
               transform: `translate3d(${(shiftX * 1.15).toFixed(1)}px, ${(shiftY * 1.15).toFixed(
                 1
               )}px, 0) scale(${(breathScale * 1.04).toFixed(3)})`,
+            }}
+          />
+          <div
+            className={`nebula-assist-rim ${
+              activeAlert
+                ? activeAlert.kind === 'curve'
+                  ? 'active-curve'
+                  : 'active-light'
+                : ''
+            }`}
+            style={{
+              transform: `translate3d(${(shiftX * 0.85).toFixed(1)}px, ${(shiftY * 0.85).toFixed(
+                1
+              )}px, 0) scale(${breathScale.toFixed(3)})`,
             }}
           />
           <div
@@ -215,6 +265,11 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
             <span className="nebula-speed">{Math.round(live.speedKmh)}</span>
           </div>
         </div>
+
+        {/* Quiet hint during pre-roll standstill before actual departure starts recording */}
+        {live.waitingForDeparture && (
+          <div className="drive-preroll-hint">Warte auf Abfahrt · Standzeit wird entfernt</div>
+        )}
 
         {/* Auto-Hiding Minimal Controls Revealed Only On Tap */}
         <div
@@ -269,14 +324,15 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
           paintGradientHex={vehicle.paintGradientHex}
           wheelFinish={vehicle.wheelFinish}
           dimensionsMm={vehicle.dimensionsMm}
-          height={255}
+          height={246}
+          showStudioControls
         />
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            padding: '12px 6px 2px',
+            padding: '10px 6px 2px',
             gap: '8px',
           }}
         >
@@ -295,6 +351,49 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
           </span>
         </div>
       </div>
+
+      {bestDepartureHint && (
+        <button type="button" className="best-departure-row" onClick={onOpenMapTab}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+            <Clock size={15} color="var(--accent-bright)" />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              Beste Abfahrt: <strong>{bestDepartureHint.timeText} Uhr</strong>
+              {bestDepartureHint.savedMinText ? ` (${bestDepartureHint.savedMinText})` : ''}
+            </span>
+          </span>
+          <span
+            style={{
+              fontSize: '0.74rem',
+              color: 'var(--accent-bright)',
+              fontWeight: 650,
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            Karte →
+          </span>
+        </button>
+      )}
+
+      {commuteRangeWarning && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '10px 14px',
+            borderRadius: '14px',
+            background: 'var(--amber-soft)',
+            border: '1px solid rgba(245, 158, 11, 0.34)',
+            color: '#fde68a',
+            fontSize: '0.8rem',
+            fontWeight: 580,
+          }}
+        >
+          <AlertTriangle size={15} color="var(--amber)" />
+          <span>{commuteRangeWarning}</span>
+        </div>
+      )}
 
       <button
         id="btn-start-trip"

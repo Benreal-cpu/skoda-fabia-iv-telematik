@@ -1,8 +1,11 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { CarBodyTemplate, VehicleDimensionsMm, WheelFinish } from '../types';
 import { createGlbCar, type GlbCar } from './carGlb';
+
+export type CameraPreset = 'hero' | 'front' | 'side' | 'rear' | 'top';
+export type StudioMood = 'cool' | 'warm' | 'night';
 
 interface CarModel3DProps {
   template: CarBodyTemplate;
@@ -11,6 +14,7 @@ interface CarModel3DProps {
   wheelFinish: WheelFinish;
   dimensionsMm?: VehicleDimensionsMm;
   height?: number;
+  showStudioControls?: boolean;
 }
 
 interface BodyTemplateSpec {
@@ -1126,6 +1130,7 @@ export const CarModel3D: React.FC<CarModel3DProps> = ({
   wheelFinish,
   dimensionsMm,
   height = 255,
+  showStudioControls = true,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -1133,6 +1138,19 @@ export const CarModel3D: React.FC<CarModel3DProps> = ({
   const glbCarRef = useRef<GlbCar | null>(null);
   const floorRingMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
   const statusRef = useRef<'loading' | 'ready' | 'fallback'>('loading');
+  const controlsRef = useRef<OrbitControls | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const targetCamPosRef = useRef<THREE.Vector3 | null>(null);
+  const lightsRef = useRef<{
+    hemi: THREE.HemisphereLight;
+    key: THREE.DirectionalLight;
+    fill: THREE.DirectionalLight;
+    rim: THREE.DirectionalLight;
+    renderer: THREE.WebGLRenderer;
+  } | null>(null);
+
+  const [cameraPreset, setCameraPreset] = useState<CameraPreset>('hero');
+  const [studioMood, setStudioMood] = useState<StudioMood>('cool');
 
   const effectiveGradient = paintGradientHex || '#38bdf8';
   const paintRef = useRef({
@@ -1151,6 +1169,7 @@ export const CarModel3D: React.FC<CarModel3DProps> = ({
 
     const camera = new THREE.PerspectiveCamera(29, width / height, 0.1, 60);
     camera.position.set(4.78, 1.38, 4.88);
+    cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -1198,6 +1217,8 @@ export const CarModel3D: React.FC<CarModel3DProps> = ({
     const rimLight = new THREE.DirectionalLight(0xdbeafe, 1.45);
     rimLight.position.set(-5.8, 3.8, -5.2);
     scene.add(rimLight);
+
+    lightsRef.current = { hemi, key: keyLight, fill: fillLight, rim: rimLight, renderer };
 
     // Seamless Radial-Fade Studio Turntable Floor (no receiveShadow glitches on alpha)
     const floorCanvas = document.createElement('canvas');
@@ -1275,23 +1296,32 @@ export const CarModel3D: React.FC<CarModel3DProps> = ({
     scene.add(innerRing);
 
     const controls = new OrbitControls(camera, renderer.domElement);
+    controlsRef.current = controls;
     controls.enableDamping = true;
     controls.dampingFactor = 0.07;
     controls.enablePan = false;
     controls.minDistance = 3.8;
     controls.maxDistance = 8.6;
-    controls.minPolarAngle = 0.32;
+    controls.minPolarAngle = 0.14;
     controls.maxPolarAngle = Math.PI / 2 - 0.03;
     controls.target.set(0, 0.54, 0);
     controls.autoRotate = true;
     controls.autoRotateSpeed = 0.65;
     controls.addEventListener('start', () => {
       controls.autoRotate = false;
+      targetCamPosRef.current = null;
     });
 
     let rafId = 0;
     const animate = () => {
       rafId = requestAnimationFrame(animate);
+      if (targetCamPosRef.current) {
+        camera.position.lerp(targetCamPosRef.current, 0.11);
+        if (camera.position.distanceTo(targetCamPosRef.current) < 0.04) {
+          camera.position.copy(targetCamPosRef.current);
+          targetCamPosRef.current = null;
+        }
+      }
       controls.update();
       renderer.render(scene, camera);
     };
@@ -1310,6 +1340,9 @@ export const CarModel3D: React.FC<CarModel3DProps> = ({
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', handleResize);
       controls.dispose();
+      controlsRef.current = null;
+      cameraRef.current = null;
+      lightsRef.current = null;
       envMap.dispose();
       floorTex.dispose();
       floorGeo.dispose();
@@ -1419,43 +1452,147 @@ export const CarModel3D: React.FC<CarModel3DProps> = ({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paintColorHex, effectiveGradient, wheelFinish]);
 
+  // Apply studio lighting mood instantaneously
+  useEffect(() => {
+    const l = lightsRef.current;
+    if (!l) return;
+    if (studioMood === 'warm') {
+      l.hemi.color.set(0xfff7ed);
+      l.hemi.groundColor.set(0x1f1610);
+      l.hemi.intensity = 0.72;
+      l.key.color.set(0xffedd5);
+      l.key.intensity = 2.1;
+      l.fill.color.set(0xfde68a);
+      l.fill.intensity = 0.62;
+      l.rim.color.set(0xfdba74);
+      l.rim.intensity = 1.45;
+      l.renderer.toneMappingExposure = 1.18;
+    } else if (studioMood === 'night') {
+      l.hemi.color.set(0x94a3b8);
+      l.hemi.groundColor.set(0x020307);
+      l.hemi.intensity = 0.36;
+      l.key.color.set(0xe0f2fe);
+      l.key.intensity = 1.45;
+      l.fill.color.set(0x38bdf8);
+      l.fill.intensity = 0.48;
+      l.rim.color.set(0x60a5fa);
+      l.rim.intensity = 1.85;
+      l.renderer.toneMappingExposure = 1.02;
+    } else {
+      l.hemi.color.set(0xf8fafc);
+      l.hemi.groundColor.set(0x0b0f17);
+      l.hemi.intensity = 0.72;
+      l.key.color.set(0xffffff);
+      l.key.intensity = 2.0;
+      l.fill.color.set(0xe2e8f0);
+      l.fill.intensity = 0.72;
+      l.rim.color.set(0xdbeafe);
+      l.rim.intensity = 1.45;
+      l.renderer.toneMappingExposure = 1.18;
+    }
+  }, [studioMood, height]);
+
+  const selectPreset = (preset: CameraPreset) => {
+    setCameraPreset(preset);
+    if (controlsRef.current) {
+      controlsRef.current.autoRotate = preset === 'hero';
+    }
+    const map: Record<CameraPreset, THREE.Vector3> = {
+      hero: new THREE.Vector3(4.78, 1.38, 4.88),
+      front: new THREE.Vector3(6.2, 1.18, 0.08),
+      side: new THREE.Vector3(0.05, 1.24, 6.2),
+      rear: new THREE.Vector3(-6.2, 1.28, -0.1),
+      top: new THREE.Vector3(0.4, 7.6, 1.6),
+    };
+    targetCamPosRef.current = map[preset];
+  };
+
+  const backdropStyle =
+    studioMood === 'warm'
+      ? `radial-gradient(ellipse at 50% 34%, #f59e0b22 0%, #201a16 52%, #0d0b0a 100%)`
+      : studioMood === 'night'
+        ? `radial-gradient(ellipse at 50% 38%, #0ea5e918 0%, #0b0e14 52%, #030407 100%)`
+        : `radial-gradient(ellipse at 50% 34%, ${effectiveGradient}26 0%, #1c222e 48%, #0f1218 100%)`;
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: `${height}px` }}>
-      <div
-        ref={containerRef}
-        style={{
-          width: '100%',
-          height: '100%',
-          borderRadius: '20px',
-          background:
-            `radial-gradient(ellipse at 50% 34%, ${effectiveGradient}26 0%, #1c222e 48%, #0f1218 100%)`,
-          overflow: 'hidden',
-          touchAction: 'none',
-          cursor: 'grab',
-        }}
-        aria-label="Interaktives 3D-Fahrzeugmodell"
-      />
-      <div
-        style={{
-          position: 'absolute',
-          bottom: '10px',
-          left: '50%',
-          transform: 'translateX(-50%)',
-          fontSize: '0.67rem',
-          fontWeight: 600,
-          color: 'rgba(243, 244, 246, 0.68)',
-          pointerEvents: 'none',
-          background: 'rgba(10, 12, 17, 0.56)',
-          backdropFilter: 'blur(8px)',
-          border: '1px solid rgba(255,255,255,0.08)',
-          padding: '3px 11px',
-          borderRadius: '999px',
-          whiteSpace: 'nowrap',
-        }}
-      >
-        360° Studio-Ansicht · ziehen zum Drehen
+    <div style={{ width: '100%' }}>
+      <div style={{ position: 'relative', width: '100%', height: `${height}px` }}>
+        <div
+          ref={containerRef}
+          style={{
+            width: '100%',
+            height: '100%',
+            borderRadius: '20px',
+            background: backdropStyle,
+            overflow: 'hidden',
+            touchAction: 'none',
+            cursor: 'grab',
+          }}
+          aria-label="Interaktives 3D-Fahrzeugmodell"
+        />
+        <div
+          style={{
+            position: 'absolute',
+            bottom: '10px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            fontSize: '0.67rem',
+            fontWeight: 600,
+            color: 'rgba(243, 244, 246, 0.68)',
+            pointerEvents: 'none',
+            background: 'rgba(10, 12, 17, 0.56)',
+            backdropFilter: 'blur(8px)',
+            border: '1px solid rgba(255,255,255,0.08)',
+            padding: '3px 11px',
+            borderRadius: '999px',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          360° Studio-Ansicht · ziehen zum Drehen
+        </div>
       </div>
+
+      {showStudioControls && (
+        <div className="car3d-toolbar" aria-label="Kamera- & Licht-Optionen">
+          <div style={{ display: 'flex', gap: '4px' }}>
+            {(
+              [
+                { id: 'front', label: 'Front' },
+                { id: 'side', label: 'Seite' },
+                { id: 'rear', label: 'Heck' },
+                { id: 'top', label: 'Oben' },
+              ] as const
+            ).map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`car3d-chip ${cameraPreset === p.id ? 'active' : ''}`}
+                onClick={() => selectPreset(p.id)}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: '4px' }}>
+            {(
+              [
+                { id: 'cool', label: 'Kühl' },
+                { id: 'warm', label: 'Warm' },
+                { id: 'night', label: 'Nacht' },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className={`car3d-chip ${studioMood === m.id ? 'active' : ''}`}
+                onClick={() => setStudioMood(m.id)}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
