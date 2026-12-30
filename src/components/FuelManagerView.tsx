@@ -25,40 +25,39 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
   const [syncOpen, setSyncOpen] = useState(false);
 
   const [odometerKm, setOdometerKm] = useState(String(Math.round(vehicle.odometerKm)));
-  const [liters, setLiters] = useState('42.0');
+  const [liters, setLiters] = useState('');
   const [pricePerLiter, setPricePerLiter] = useState(String(vehicle.defaultFuelPriceEur));
-  const [grade, setGrade] = useState<FuelGrade>('Super E10');
+  const [grade, setGrade] = useState<FuelGrade>(vehicle.fuelType);
   const [isFullTank, setIsFullTank] = useState(true);
   const [bcValue, setBcValue] = useState('');
   const [stationName, setStationName] = useState('');
 
-  const tankPct = Math.min(
-    100,
-    Math.max(0, (analytics.estimatedRemainingLiters / vehicle.tankCapacityLiters) * 100)
-  );
+  const remaining = analytics.estimatedRemainingLiters;
+  const tankPct =
+    remaining !== null
+      ? Math.min(100, Math.max(0, (remaining / vehicle.tankCapacityLiters) * 100))
+      : 0;
 
   const parsedLiters = parseFloat(liters.replace(',', '.')) || 0;
   const parsedPrice = parseFloat(pricePerLiter.replace(',', '.')) || 0;
   const computedTotalEur = Number((parsedLiters * parsedPrice).toFixed(2));
 
   const openAddModal = () => {
-    setOdometerKm(String(Math.round(vehicle.odometerKm)));
+    setOdometerKm(vehicle.odometerKm > 0 ? String(Math.round(vehicle.odometerKm)) : '');
     setLiters(
-      String(
-        Math.max(
-          5,
-          Number((vehicle.tankCapacityLiters - analytics.estimatedRemainingLiters).toFixed(1))
-        )
-      )
+      analytics.litersToFillUp !== null && analytics.litersToFillUp > 1
+        ? String(analytics.litersToFillUp)
+        : ''
     );
-    setPricePerLiter(String(vehicle.defaultFuelPriceEur));
+    setPricePerLiter(String(analytics.avgPricePerLiter));
+    setGrade(vehicle.fuelType);
     setModalOpen(true);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const odo = parseFloat(odometerKm.replace(',', '.'));
-    if (!odo || parsedLiters <= 0 || parsedPrice <= 0) return;
+    if (Number.isNaN(odo) || parsedLiters <= 0 || parsedPrice <= 0) return;
     const parsedBc = parseFloat(bcValue.replace(',', '.'));
 
     onAddFuelEntry({
@@ -81,8 +80,7 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
   const sortedEntries = [...fuelEntries].sort((a, b) => b.odometerKm - a.odometerKm);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      {/* Clean 50L Tank Hero Card */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
       <section className="card">
         <div
           style={{
@@ -90,23 +88,23 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
             justifyContent: 'space-between',
             alignItems: 'baseline',
             gap: '12px',
-            marginBottom: '12px',
+            marginBottom: '14px',
           }}
         >
           <div>
-            <span className="eyebrow">50-Liter-Tank</span>
+            <span className="label">{vehicle.tankCapacityLiters}-Liter-Tank</span>
             <div
               style={{
-                fontSize: '2.2rem',
-                fontWeight: 800,
+                fontSize: '2.15rem',
+                fontWeight: 740,
                 letterSpacing: '-0.03em',
-                lineHeight: 1.1,
-                marginTop: '3px',
+                lineHeight: 1.12,
+                marginTop: '4px',
               }}
               className="tabular"
             >
-              {formatDeNumber(analytics.estimatedRemainingLiters, 1)}{' '}
-              <span style={{ fontSize: '1rem', fontWeight: 560, color: 'var(--text-secondary)' }}>
+              {remaining !== null ? formatDeNumber(remaining, 1) : '—'}{' '}
+              <span style={{ fontSize: '0.96rem', fontWeight: 520, color: 'var(--text-2)' }}>
                 / {vehicle.tankCapacityLiters} L
               </span>
             </div>
@@ -115,43 +113,36 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
           <div style={{ textAlign: 'right' }}>
             <div
               style={{
-                fontSize: '1.35rem',
-                fontWeight: 760,
-                color: analytics.isReserveWarning ? 'var(--amber)' : 'var(--emerald-bright)',
+                fontSize: '1.3rem',
+                fontWeight: 700,
+                color: analytics.isReserveWarning ? 'var(--amber)' : 'var(--accent-bright)',
               }}
               className="tabular"
             >
-              ~{analytics.estimatedRemainingRangeKm} km
+              {analytics.estimatedRemainingRangeKm !== null
+                ? `~${analytics.estimatedRemainingRangeKm} km`
+                : '—'}
             </div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Restreichweite</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-3)' }}>Restreichweite</div>
           </div>
         </div>
 
-        <div className="bar-track" style={{ height: '14px' }}>
+        <div className="bar-track">
           <div
             className={`bar-fill ${analytics.isReserveWarning ? 'bar-fill-amber' : ''}`}
             style={{ width: `${tankPct}%` }}
           />
-          <div className="reserve-marker" title="7,0 L Reserve" />
+          <div
+            className="reserve-mark"
+            style={{ left: `${(vehicle.reserveLiters / vehicle.tankCapacityLiters) * 100}%` }}
+          />
         </div>
 
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            fontSize: '0.72rem',
-            color: 'var(--text-muted)',
-            marginTop: '6px',
-          }}
-          className="tabular"
-        >
-          <span>Reserve 7 L</span>
-          <span>
-            Volltanken: ~{formatDeNumber(analytics.litersToFillUp, 1)} L (
-            {formatDeNumber(analytics.estimatedFillUpCostEur, 0)} €)
-          </span>
-          <span>50 L</span>
-        </div>
+        {remaining === null && (
+          <p style={{ fontSize: '0.8rem', color: 'var(--text-2)', margin: '10px 0 0' }}>
+            Trage deine erste Volltankung ein oder stelle deinen aktuellen Stand über „Stand“ ein.
+          </p>
+        )}
 
         {analytics.isReserveWarning && (
           <div
@@ -162,15 +153,15 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
               gap: '7px',
               color: 'var(--amber)',
               fontSize: '0.82rem',
-              fontWeight: 640,
+              fontWeight: 600,
             }}
           >
             <AlertCircle size={15} />
-            Reserve erreicht – bitte bald tanken.
+            Reservebereich (&le; {vehicle.reserveLiters} L) erreicht.
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px', marginTop: '16px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px', marginTop: '18px' }}>
           <button
             id="btn-toggle-fuel-form"
             type="button"
@@ -185,69 +176,61 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
             type="button"
             className="btn"
             onClick={() => setSyncOpen((v) => !v)}
-            title="Tanknadel manuell abgleichen"
           >
-            <SlidersHorizontal size={17} />
+            <SlidersHorizontal size={16} />
             Stand
           </button>
         </div>
 
-        {/* Collapsible Direct Tank Needle Calibration */}
         {syncOpen && (
           <div
             style={{
-              marginTop: '14px',
+              marginTop: '16px',
               paddingTop: '14px',
-              borderTop: '1px solid var(--border-subtle)',
+              borderTop: '1px solid var(--border)',
               display: 'flex',
               flexDirection: 'column',
               gap: '10px',
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem' }}>
-              <span style={{ color: 'var(--text-secondary)' }}>Aktuellen Stand abgleichen:</span>
-              <strong className="tabular" style={{ color: 'var(--emerald-bright)' }}>
-                {formatDeNumber(analytics.estimatedRemainingLiters, 1)} L
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem' }}>
+              <span style={{ color: 'var(--text-2)' }}>Tankstand direkt einstellen</span>
+              <strong className="tabular">
+                {remaining !== null ? `${formatDeNumber(remaining, 1)} L` : 'Nicht gesetzt'}
               </strong>
             </div>
 
             <input
-              id="slider-tank-sync"
               type="range"
               min="0"
               max={vehicle.tankCapacityLiters}
               step="0.5"
               className="range-slider"
-              value={analytics.estimatedRemainingLiters}
+              value={remaining ?? Math.round(vehicle.tankCapacityLiters / 2)}
               onChange={(e) => onSyncTankLiters(parseFloat(e.target.value))}
             />
 
-            <div className="segmented-scroll">
-              {[
-                { label: 'Res. 7L', val: 7 },
-                { label: '1/4', val: 12.5 },
-                { label: '1/2', val: 25 },
-                { label: '3/4', val: 37.5 },
-                { label: 'Voll 50L', val: 50 },
-              ].map((p) => (
-                <button
-                  key={p.label}
-                  type="button"
-                  className={`seg-btn ${
-                    Math.abs(analytics.estimatedRemainingLiters - p.val) < 0.6 ? 'active' : ''
-                  }`}
-                  onClick={() => onSyncTankLiters(p.val)}
-                >
-                  {p.label}
-                </button>
-              ))}
+            <div className="pill-scroll">
+              {[0.25, 0.5, 0.75, 1].map((frac) => {
+                const l = Number((vehicle.tankCapacityLiters * frac).toFixed(1));
+                return (
+                  <button
+                    key={frac}
+                    type="button"
+                    className="pill-btn"
+                    onClick={() => onSyncTankLiters(l)}
+                  >
+                    {frac === 1 ? `Voll (${l} L)` : `${frac * 100} %`}
+                  </button>
+                );
+              })}
               {analytics.isManualSyncActive && (
                 <button
                   type="button"
-                  className="seg-btn"
+                  className="pill-btn"
                   onClick={() => onSyncTankLiters(null)}
                 >
-                  Auto
+                  Zurücksetzen
                 </button>
               )}
             </div>
@@ -255,71 +238,69 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
         )}
       </section>
 
-      {/* Two Clear Key Stats */}
       <div className="stat-pair">
-        <div className="stat-tile">
-          <span className="eyebrow">Realverbrauch Ø</span>
-          <div className="stat-tile-val">
-            {formatDeNumber(analytics.realConsumptionL100, 2)}{' '}
-            <span style={{ fontSize: '0.78rem', fontWeight: 500, color: 'var(--text-secondary)' }}>
+        <div className="stat-box">
+          <span className="label">Verbrauch Ø</span>
+          <div className="stat-box-val">
+            {formatDeNumber(analytics.realConsumptionL100, 1)}{' '}
+            <span style={{ fontSize: '0.78rem', fontWeight: 500, color: 'var(--text-2)' }}>
               L/100
             </span>
           </div>
-          <div className="stat-tile-sub">
-            Max. ~{analytics.fullTankPotentialKm} km pro Tank
+          <div className="stat-box-sub">
+            {analytics.intervals.length > 0
+              ? `Aus ${analytics.intervals.length} Volltankungen`
+              : 'Richtwert (noch keine 2 Volltankungen)'}
           </div>
         </div>
 
-        <div className="stat-tile">
-          <span className="eyebrow">Spritkosten</span>
-          <div className="stat-tile-val">
+        <div className="stat-box">
+          <span className="label">Kosten pro 100 km</span>
+          <div className="stat-box-val">
             {formatDeNumber(analytics.realConsumptionL100 * analytics.avgPricePerLiter, 2)}{' '}
-            <span style={{ fontSize: '0.78rem', fontWeight: 500, color: 'var(--text-secondary)' }}>
-              €/100 km
-            </span>
+            <span style={{ fontSize: '0.78rem', fontWeight: 500, color: 'var(--text-2)' }}>€</span>
           </div>
-          <div className="stat-tile-sub">
-            Ø {formatDeNumber(analytics.avgPricePerLiter, 3)} € / Liter
+          <div className="stat-box-sub">
+            Ø {formatDeNumber(analytics.avgPricePerLiter, 3)} € / L
           </div>
         </div>
       </div>
 
-      {/* Clean Refueling History */}
       <section className="card">
         <div className="card-header">
           <div>
             <h2 className="card-title">Tankbuch</h2>
-            <p className="card-sub">{sortedEntries.length} gespeicherte Einträge</p>
+            <p className="card-sub">{sortedEntries.length} Einträge</p>
           </div>
         </div>
 
         {sortedEntries.length === 0 ? (
-          <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', margin: 0 }}>
-            Noch keine Tankung eingetragen.
-          </p>
+          <div className="empty-state" style={{ padding: '22px 10px' }}>
+            <h3>Noch keine Tankungen</h3>
+            <p>Sobald du zweimal vollgetankt hast, berechnet die App deinen echten Verbrauch.</p>
+          </div>
         ) : (
           <div className="list-stack">
             {sortedEntries.map((entry) => (
               <div key={entry.id} className="list-row">
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 670, fontSize: '0.9rem' }} className="tabular">
+                  <div style={{ fontWeight: 650, fontSize: '0.92rem' }} className="tabular">
                     {formatDeNumber(entry.liters, 1)} L · {formatDeNumber(entry.totalCostEur, 2)} €
                   </div>
-                  <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: '2px' }} className="tabular">
+                  <div style={{ fontSize: '0.77rem', color: 'var(--text-2)', marginTop: '2px' }} className="tabular">
                     {new Date(entry.dateIso).toLocaleDateString('de-DE')} ·{' '}
                     {entry.odometerKm.toLocaleString('de-DE')} km · {entry.grade}
                   </div>
                 </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                  <span className={`chip ${entry.isFullTank ? 'chip-emerald' : ''}`}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span className={`chip ${entry.isFullTank ? 'chip-ok' : ''}`}>
                     {entry.isFullTank ? 'Voll' : 'Teil'}
                   </span>
                   <button
                     type="button"
                     className="btn btn-sm"
                     onClick={() => onDeleteFuelEntry(entry.id)}
-                    aria-label="Tankung löschen"
+                    aria-label="Löschen"
                   >
                     <Trash2 size={14} />
                   </button>
@@ -330,7 +311,6 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
         )}
       </section>
 
-      {/* Clean Refueling Bottom Sheet Modal */}
       {modalOpen && (
         <div className="modal-overlay" role="dialog" aria-modal="true" onClick={() => setModalOpen(false)}>
           <form
@@ -338,10 +318,10 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
             onSubmit={handleSubmit}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="card-header" style={{ marginBottom: '4px' }}>
+            <div className="card-header" style={{ marginBottom: '2px' }}>
               <div>
                 <h3 className="card-title">Tankung eintragen</h3>
-                <p className="card-sub tabular">Gesamt: {formatDeNumber(computedTotalEur, 2)} €</p>
+                <p className="card-sub tabular">Summe: {formatDeNumber(computedTotalEur, 2)} €</p>
               </div>
               <button
                 type="button"
@@ -355,7 +335,7 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
 
             <div className="form-2col">
               <div className="field">
-                <label htmlFor="fuel-odo">Kilometerstand</label>
+                <label htmlFor="fuel-odo">km-Stand</label>
                 <input
                   id="fuel-odo"
                   className="input tabular"
@@ -372,7 +352,7 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
                   className="input tabular"
                   type="number"
                   min="1"
-                  max="56"
+                  max={vehicle.tankCapacityLiters + 12}
                   step="0.01"
                   required
                   value={liters}
@@ -383,7 +363,7 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
 
             <div className="form-2col">
               <div className="field">
-                <label htmlFor="fuel-price">Preis / Liter (€)</label>
+                <label htmlFor="fuel-price">Preis / L (€)</label>
                 <input
                   id="fuel-price"
                   className="input tabular"
@@ -395,7 +375,7 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
                 />
               </div>
               <div className="field">
-                <label htmlFor="fuel-grade">Sorte</label>
+                <label htmlFor="fuel-grade">Kraftstoff</label>
                 <select
                   id="fuel-grade"
                   className="input"
@@ -405,18 +385,18 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
                   <option value="Super E10">Super E10</option>
                   <option value="Super E5">Super E5</option>
                   <option value="Super Plus 98">Super Plus 98</option>
+                  <option value="Diesel">Diesel</option>
                 </select>
               </div>
             </div>
 
             <div className="form-2col">
               <div className="field">
-                <label htmlFor="fuel-station">Tankstelle (optional)</label>
+                <label htmlFor="fuel-station">Tankstelle (opt.)</label>
                 <input
                   id="fuel-station"
                   className="input"
                   type="text"
-                  placeholder="z. B. ARAL / JET"
                   value={stationName}
                   onChange={(e) => setStationName(e.target.value)}
                 />
@@ -428,7 +408,6 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
                   className="input tabular"
                   type="number"
                   step="0.1"
-                  placeholder="z. B. 5.1"
                   value={bcValue}
                   onChange={(e) => setBcValue(e.target.value)}
                 />
@@ -438,15 +417,15 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
             <div style={{ display: 'flex', gap: '8px' }}>
               <button
                 type="button"
-                className={`seg-btn ${isFullTank ? 'active' : ''}`}
+                className={`pill-btn ${isFullTank ? 'active' : ''}`}
                 style={{ flex: 1, padding: '10px' }}
                 onClick={() => setIsFullTank(true)}
               >
-                Volltank (50 L)
+                Volltank
               </button>
               <button
                 type="button"
-                className={`seg-btn ${!isFullTank ? 'active' : ''}`}
+                className={`pill-btn ${!isFullTank ? 'active' : ''}`}
                 style={{ flex: 1, padding: '10px' }}
                 onClick={() => setIsFullTank(false)}
               >
@@ -454,7 +433,7 @@ export const FuelManagerView: React.FC<FuelManagerViewProps> = ({
               </button>
             </div>
 
-            <button id="btn-submit-fuel" type="submit" className="btn btn-primary">
+            <button type="submit" className="btn btn-primary">
               <Fuel size={17} />
               Speichern
             </button>

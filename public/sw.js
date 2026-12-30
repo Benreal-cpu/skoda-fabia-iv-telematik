@@ -1,9 +1,10 @@
-const CACHE_NAME = 'fabia-telematik-offline-v3';
+const CACHE_NAME = 'telematik-offline-v4';
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './favicon.svg'
+  './favicon.svg',
+  './vehicles-db.json'
 ];
 
 self.addEventListener('install', (event) => {

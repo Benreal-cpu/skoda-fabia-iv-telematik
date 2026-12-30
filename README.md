@@ -1,76 +1,61 @@
-# Škoda Fabia IV Telematik · 50L Offline Edition
+# Telematik v2.0.0 · Universal Offline Edition
 
-100 % lokale, datenschutzfreundliche **Offline-Telematik-App** (ohne Cloud, ohne Account, ohne OBD-Adapter) – maßgeschneidert für den **Škoda Fabia IV (Typ PJ, Baujahr 2023, 50-Liter-Tank)** und das **Samsung Galaxy S24 Ultra**.
+100 % lokale, datenschutzfreundliche **Offline-Telematik-App** (ohne Cloud, ohne Account, ohne OBD-Adapter) für dein **Samsung Galaxy S24 Ultra** – vorkonfiguriert u. a. für den **Škoda Fabia IV (2023, 50-Liter-Tank)** und viele weitere Modelle.
 
 ---
 
-## Highlights & Funktionen
+## Highlights & Funktionen (v2.0.0)
 
-1. **Reines AMOLED-Schwarz (`#000000`) & Leuchtender G-Kraft-Punkt**
-   - Sobald eine Fahrt startet (manuell, per Samsung Routine oder automatisch ab 12 km/h), schaltet die App in den ablenkungsfreien **Vollbild-Fahrmodus auf purem AMOLED-Schwarz**.
-   - In der Mitte schwebt ein großer, **leuchtender Farbverlaufs-Punkt** mit deiner echten GPS-Geschwindigkeit (`km/h`) in der Mitte, der sich physikalisch mit den G-Kräften (Bremsen, Gas, Kurven) bewegt und seine Farbe stufenlos ändert (*Smaragd/Cyan → Gold/Orange → Rot*).
-   - Inklusive `0,00 g`-Halterungs-Kalibrierung, optionalem Windschutzscheiben-HUD-Spiegelmodus und `FLAG_KEEP_SCREEN_ON`.
-2. **Aufgeräumter 50-Liter-Tank-Manager**
-   - Klare 50L-Tankanzeige inkl. 7L-Reserve, Restreichweite, Volltank-Kostenrechner, Schieberegler zum Direktabgleich und übersichtlichem Tankbuch.
-3. **Telematik-Score & Fahrtenbuch (Master-Detail)**
-   - Kompakter Score-Ring und schlichte Fahrtenliste – erst beim Antippen öffnen sich Offline-Routenkarte, 5-Säulen-Bewertung, Kategorie & Notiz. Inkl. nativem Android-CSV-Teilen und Gesamt-Heatmap.
-4. **Škoda Fabia IV · Parkplatz, Service & System**
-   - Klar getrennt in 3 Bereiche (**Mein Fabia**, **Service & Reifen**, **System & SOS**): Parkplatz-Merker mit Fußweg-Kompass & Foto, HU-/Öl-/Reifen-Manager, Crash-Watch + Rettungskarte und Offline-JSON-Backup.
+1. **Reines AMOLED-Schwarz (`#000000`) & Leuchtender G-Nebel-Punkt**
+   - Im Fahrmodus verschwinden alle Ringe, Rahmen, Badges und Menüs: Nur ein großer, weich leuchtender Farbverlaufs-Nebel mit deiner echten GPS-Geschwindigkeit schwebt auf purem AMOLED-Schwarz.
+   - Reagiert flüssig auf echte G-Kräfte und wechselt stufenlos die Farbe (*Arktisblau beim Ausrollen → Smaragd/Cyan → Gold/Orange → Rot*).
+   - Tippen blendet kurz **Nullen**, **HUD** (Spiegelmodus) und **Beenden** ein.
+   - **Bildschirm-an-Option** in den Einstellungen (steuert nativ `FLAG_KEEP_SCREEN_ON` & Web Wake Lock).
+2. **Interaktives 3D-Fahrzeugmodell (Three.js, 100 % offline)**
+   - 360° mit dem Finger drehbar, mit 5 Karosserieformen (*Kompakt, Kombi, Limousine, SUV, Coupé*), Lackfarben-Auswahl (inkl. eigenem Farbpicker) und 3 Felgen-Finishes (*Silber, Anthrazit, Schwarz*).
+3. **Universelle Fahrzeugtabelle & sauberer Leer-Start**
+   - Startet komplett **ohne Beispieldaten** mit einem 2-Schritt-Einrichtungsassistenten.
+   - Enthält offline **22 Fahrzeugprofile** (Škoda, VW, SEAT, Audi, BMW, Mercedes, Opel, Ford, Hyundai, Toyota) und lässt sich auf Wunsch **einmalig online aktualisieren** (zwischengespeichert im lokalen Speicher).
+4. **Ehrliche Fahrten-Bewertung**
+   - Keine Fake-Scores bei kurzen Tests: Fahrten werden erst ab **≥ 30 s, ≥ 150 m und ≥ 5 Bewegungspunkten** gespeichert und fair bewertet; ohne ausreichend Daten erscheint `—`.
+5. **Ruhiges Anthrazit-Design & Kernfunktionen**
+   - **Tank**: Dynamische Tankgröße (z. B. 50 L), Restreichweite, Reservewarnung, Direktabgleich & Tankbuch.
+   - **Fahrten**: Fahrtenübersicht, Offline-Routenkarte, 4-Säulen-Score, CSV-Export & Heatmap.
+   - **Auto**: 3D-Konfigurator, Parkplatz-Merker (GPS, Ebene, Timer, Foto, Kompass), Wartung/HU, Reifen-Manager, Crash-Watch + Rettungskarte und Offline-JSON-Backup.
 
 ---
 
 ## Installation auf dem Samsung Galaxy S24 Ultra
 
-Unter **[Releases](../../releases)** findest du zu **jeder Version** (`v1.0.0`, `v1.1.0`, …) drei fertige Downloads:
+Unter **[Releases](../../releases)** findest du zu jeder Version die direkt installierbare Android-App:
 
-### Weg 1 (Empfohlen): Als echte Android-App (`.apk`) aus GitHub Releases
-1. Öffne auf deinem Galaxy S24 Ultra die **[GitHub Releases-Seite](../../releases)** dieses Projekts.
-2. Lade bei der gewünschten Version die Datei **`telematik-vX.Y.Z.apk`** herunter.
-3. Tippe die heruntergeladene `.apk`-Datei an (falls Android einmalig fragt: *„Installation aus dieser Quelle zulassen“* bestätigen → *Installieren*). *Hinweis: Falls auf dem S24 Ultra unter „Einstellungen → Sicherheit und Datenschutz → Automatische Sperre“ (Samsung Auto Blocker) aktiv ist, diese für APK-Installationen außerhalb des Play Stores kurz ausschalten.*
-4. Öffne **Telematik** und erlaube beim ersten Start den **Standortzugriff (Genauer Standort)** – fertig! Alle Daten bleiben 100 % offline auf deinem S24 Ultra.
-
-### Weg 2 (Alternativ): Als Offline-PWA über Chrome
-- Falls GitHub Pages im Repository aktiviert ist, öffne die Pages-URL in **Chrome** auf dem S24 Ultra → Menü **⋮** → **„App installieren“ / „Zum Startbildschirm hinzufügen“**. Nach dem ersten Öffnen läuft die PWA durch den Service Worker ebenfalls komplett offline.
+1. Öffne auf deinem Galaxy S24 Ultra die **[GitHub Releases-Seite](../../releases)**.
+2. Lade **`telematik-vX.Y.Z.apk`** herunter und tippe die Datei zum Installieren an.
+   *(Alle Releases werden mit demselben Release-Key signiert, sodass Updates direkt über bestehende Versionen installiert werden können.)*
+3. Erlaube beim ersten Start den **Standortzugriff (Genauer Standort)**. Alle Daten bleiben 100 % lokal auf deinem Gerät.
 
 ---
 
-## Automatischer Start bei Android Auto per USB-Kabel (ohne Bluetooth!)
+## Automatischer Start bei Android Auto per USB-Kabel
 
-Da dein Škoda Fabia IV Android Auto per USB-Kabel nutzt, übernimmt **Samsung Modi & Routinen** auf dem S24 Ultra den vollautomatischen Start:
+Über **Samsung Modi & Routinen** startet Telematik automatisch beim Einstecken des USB-Kabels:
 
-1. Öffne in unserer App den Reiter **S24 & SOS** (ab 12 km/h GPS startet die Aufzeichnung bereits von selbst – optional kannst du auch *„Beim App-Start sofort aufzeichnen“* aktivieren).
-2. Öffne auf dem Galaxy S24 Ultra **Einstellungen → Modi & Routinen → Routinen → `+`**.
-3. **Wenn:** `App geöffnet → Android Auto` *(optional zusätzlich: `Ladestatus → Kabelgebundenes Laden`)*.
-4. **Dann:**
-   - **Bei installierter `.apk`:** `Apps → App öffnen → Telematik`
-   - **Bei installierter PWA:** `Internet → Website öffnen → <App-URL>?autostart=1`
-
-Sobald du das USB-Kabel im Fabia einsteckst und das Handy entsperrt in der Halterung steckt, startet die Fahrtaufzeichnung inkl. Display-Wake-Lock von selbst – und speichert nach dem Einparken automatisch Fahrt, Score und Parkposition.
+1. Aktiviere in Telematik unter **Auto → Einstellungen** die Option *„Sofort beim App-Start fahren“* (und optional *„Auto-Start ab 12 km/h“*).
+2. Öffne **Einstellungen → Modi & Routinen → Routinen → `+`**.
+3. **Wenn:** `App geöffnet → Android Auto`
+4. **Dann:** `Apps → App öffnen → Telematik`
 
 ---
 
-## Lokale Entwicklung & Eigene Releases bauen
+## Lokale Entwicklung & Releases
 
 ```bash
-# Abhängigkeiten installieren
 npm install
-
-# Entwicklungsserver starten
-npm run dev
-
-# Produktions-PWA & Einzeldatei-HTML bauen
+npm run lint
 npm run build
 npm run build:singlefile
-
-# Android-Projekt synchronisieren & APK bauen (erfordert JDK 21 + Android SDK)
 npm run cap:sync
 cd android && ./gradlew assembleRelease
 ```
 
-### Neue Version auf GitHub Releases veröffentlichen
-Jeder Push eines Versions-Tags (`v*`) baut per GitHub Actions vollautomatisch die `.apk`, die `.html`-Einzeldatei und das PWA-`.zip` und hängt alle drei Dateien an das entsprechende GitHub Release an:
-
-```bash
-npm version patch   # erhöht z. B. 1.0.0 -> 1.0.1 und erstellt Git-Tag v1.0.1
-git push --follow-tags
-```
+Jeder Push eines Versions-Tags (`v*`) startet automatisch den GitHub-Actions-Workflow und veröffentlicht die signierte `.apk`, die Einzeldatei-`.html` und das PWA-`.zip` unter GitHub Releases.

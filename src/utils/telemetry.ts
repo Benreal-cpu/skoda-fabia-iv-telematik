@@ -7,34 +7,29 @@ import type {
   TripRecord,
   VehicleProfile,
 } from '../types';
-import { createDemoDatabase } from '../data/initialData';
+import { createEmptyDatabase } from '../data/initialData';
 
-const STORAGE_KEY = 'skoda_fabia_iv_50l_telematik_v1';
+const STORAGE_KEY = 'telematik_app_db_v2';
 
 export function loadDatabase(): AppDatabase {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createDemoDatabase();
+    if (!raw) return createEmptyDatabase();
     const parsed = JSON.parse(raw) as AppDatabase;
     if (!parsed || !parsed.vehicle || !Array.isArray(parsed.trips)) {
-      return createDemoDatabase();
+      return createEmptyDatabase();
     }
-    const demo = createDemoDatabase();
+    const base = createEmptyDatabase();
     return {
-      ...demo,
+      ...base,
       ...parsed,
       vehicle: {
-        ...demo.vehicle,
+        ...base.vehicle,
         ...parsed.vehicle,
-      },
-      bestSprints: parsed.bestSprints ?? {
-        zeroTo100Sec: null,
-        sixtyTo100Sec: null,
-        eightyTo120Sec: null,
       },
     };
   } catch {
-    return createDemoDatabase();
+    return createEmptyDatabase();
   }
 }
 
@@ -81,8 +76,8 @@ export function computeBearingDeg(
 export function formatCompassDirection(deg: number | null): string {
   if (deg === null || Number.isNaN(deg)) return '—';
   const dirs = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];
-  const idx = Math.round(((deg % 360) / 45)) % 8;
-  return `${dirs[idx]} · ${Math.round(deg)}°`;
+  const idx = Math.round((deg % 360) / 45) % 8;
+  return `${dirs[idx]}`;
 }
 
 export interface FuelAnalytics {
@@ -90,11 +85,11 @@ export interface FuelAnalytics {
   avgPricePerLiter: number;
   avgBoardComputerDiff: number | null;
   kmSinceLastFullTank: number;
-  estimatedRemainingLiters: number;
-  estimatedRemainingRangeKm: number;
+  estimatedRemainingLiters: number | null;
+  estimatedRemainingRangeKm: number | null;
   fullTankPotentialKm: number;
-  litersToFillUp: number;
-  estimatedFillUpCostEur: number;
+  litersToFillUp: number | null;
+  estimatedFillUpCostEur: number | null;
   isReserveWarning: boolean;
   isManualSyncActive: boolean;
   intervals: Array<{
@@ -104,7 +99,6 @@ export interface FuelAnalytics {
     liters: number;
     realL100: number;
     bcDiff: number | null;
-    costPer100Km: number;
   }>;
 }
 
@@ -139,7 +133,6 @@ export function computeFuelAnalytics(
             liters: accumulatedLiters,
             realL100: Number(realL100.toFixed(2)),
             bcDiff: bcDiff !== null ? Number(bcDiff.toFixed(2)) : null,
-            costPer100Km: Number((realL100 * entry.pricePerLiterEur).toFixed(2)),
           });
         }
       }
@@ -155,13 +148,7 @@ export function computeFuelAnalytics(
             intervals.length
           ).toFixed(2)
         )
-      : trips.length > 0
-        ? Number(
-            (
-              trips.reduce((s, t) => s + t.estimatedLPer100Km, 0) / trips.length
-            ).toFixed(2)
-          )
-        : vehicle.baselineConsumptionL100;
+      : vehicle.baselineConsumptionL100;
 
   const avgPricePerLiter =
     sorted.length > 0
@@ -182,6 +169,11 @@ export function computeFuelAnalytics(
         )
       : null;
 
+  const hasManualSync =
+    typeof vehicle.manualTankLiters === 'number' &&
+    vehicle.manualTankLiters >= 0 &&
+    typeof vehicle.manualTankSyncOdometerKm === 'number';
+
   let kmSinceLastFullTank = 0;
   let partialLitersAddedSinceFull = 0;
   if (lastFullIndex >= 0) {
@@ -196,53 +188,51 @@ export function computeFuelAnalytics(
     kmSinceLastFullTank = trips.reduce((s, t) => s + t.distanceKm, 0);
   }
 
-  // Support direct manual 50L needle sync so the tank gauge matches the real Fabia immediately
-  const hasManualSync =
-    typeof vehicle.manualTankLiters === 'number' &&
-    vehicle.manualTankLiters >= 0 &&
-    typeof vehicle.manualTankSyncOdometerKm === 'number';
-
-  let estimatedRemainingLiters: number;
+  let estimatedRemainingLiters: number | null = null;
   if (hasManualSync) {
     const kmSinceSync = Math.max(
       0,
       vehicle.odometerKm - (vehicle.manualTankSyncOdometerKm ?? vehicle.odometerKm)
     );
-    const burnedSinceSync = (kmSinceSync * realConsumptionL100) / 100;
+    const burned = (kmSinceSync * realConsumptionL100) / 100;
     estimatedRemainingLiters = Number(
       Math.max(
         0,
         Math.min(
           vehicle.tankCapacityLiters,
-          (vehicle.manualTankLiters ?? vehicle.tankCapacityLiters) - burnedSinceSync
+          (vehicle.manualTankLiters ?? 0) - burned
         )
       ).toFixed(1)
     );
-  } else {
-    const litersConsumedSinceFull = (kmSinceLastFullTank * realConsumptionL100) / 100;
+  } else if (lastFullIndex >= 0) {
+    const burned = (kmSinceLastFullTank * realConsumptionL100) / 100;
     estimatedRemainingLiters = Number(
       Math.max(
         0,
         Math.min(
           vehicle.tankCapacityLiters,
-          vehicle.tankCapacityLiters - litersConsumedSinceFull + partialLitersAddedSinceFull
+          vehicle.tankCapacityLiters - burned + partialLitersAddedSinceFull
         )
       ).toFixed(1)
     );
   }
 
-  const estimatedRemainingRangeKm = Math.round(
-    (estimatedRemainingLiters / Math.max(3.5, realConsumptionL100)) * 100
-  );
+  const estimatedRemainingRangeKm =
+    estimatedRemainingLiters !== null
+      ? Math.round((estimatedRemainingLiters / Math.max(2.5, realConsumptionL100)) * 100)
+      : null;
+
   const fullTankPotentialKm = Math.round(
-    (vehicle.tankCapacityLiters / Math.max(3.5, realConsumptionL100)) * 100
+    (vehicle.tankCapacityLiters / Math.max(2.5, realConsumptionL100)) * 100
   );
-  const litersToFillUp = Number(
-    Math.max(0, vehicle.tankCapacityLiters - estimatedRemainingLiters).toFixed(1)
-  );
-  const estimatedFillUpCostEur = Number(
-    (litersToFillUp * vehicle.defaultFuelPriceEur).toFixed(2)
-  );
+
+  const litersToFillUp =
+    estimatedRemainingLiters !== null
+      ? Number(Math.max(0, vehicle.tankCapacityLiters - estimatedRemainingLiters).toFixed(1))
+      : null;
+
+  const estimatedFillUpCostEur =
+    litersToFillUp !== null ? Number((litersToFillUp * avgPricePerLiter).toFixed(2)) : null;
 
   return {
     realConsumptionL100,
@@ -254,46 +244,78 @@ export function computeFuelAnalytics(
     fullTankPotentialKm,
     litersToFillUp,
     estimatedFillUpCostEur,
-    isReserveWarning: estimatedRemainingLiters <= vehicle.reserveLiters,
+    isReserveWarning:
+      estimatedRemainingLiters !== null && estimatedRemainingLiters <= vehicle.reserveLiters,
     isManualSyncActive: hasManualSync,
     intervals: intervals.reverse(),
   };
 }
 
+/**
+ * STRICT, HONEST TRIP SCORING
+ * Never hands out a fake "92/100" for a 2-second stationary test!
+ * Requires >= 30s duration, >= 0.15 km distance, and >= 6 real motion/speed samples.
+ */
+export const MIN_TRIP_SAVE_SECONDS = 30;
+export const MIN_TRIP_SAVE_KM = 0.15;
+
 export function calculateTripScore(
   points: RoutePoint[],
   events: TelemetryEvent[],
   distanceKm: number,
-  durationMin: number
+  elapsedSec: number
 ): ScoreBreakdown {
-  const harshBrakes = events.filter((e) => e.type === 'harsh_brake').length;
-  const rapidAccels = events.filter((e) => e.type === 'rapid_accel').length;
-  const sharpCorners = events.filter((e) => e.type === 'sharp_corner').length;
-  const speedingEvents = events.filter((e) => e.type === 'speeding').length;
+  const movingPoints = points.filter((p) => p.speedKmh >= 5);
 
-  const braking = Math.max(45, Math.min(100, 98 - harshBrakes * 11));
-  const acceleration = Math.max(48, Math.min(100, 97 - rapidAccels * 9));
-  const cornering = Math.max(50, Math.min(100, 97 - sharpCorners * 8));
-
-  let varianceSum = 0;
-  for (let i = 1; i < points.length; i++) {
-    varianceSum += Math.abs(points[i].speedKmh - points[i - 1].speedKmh);
+  if (elapsedSec < MIN_TRIP_SAVE_SECONDS || distanceKm < MIN_TRIP_SAVE_KM || movingPoints.length < 5) {
+    return {
+      overall: null,
+      acceleration: null,
+      braking: null,
+      cornering: null,
+      smoothness: null,
+      sampleCount: movingPoints.length,
+      isValidForScore: false,
+      reason: 'Zu wenig Fahrdaten (mind. 30 s & 150 m Bewegung nötig)',
+    };
   }
-  const avgDelta = points.length > 1 ? varianceSum / points.length : 0;
-  const smoothness = Math.max(52, Math.min(99, Math.round(98 - avgDelta * 1.15)));
 
-  let ecoAndPauses = 95;
-  if (distanceKm < 5) ecoAndPauses -= 16;
-  if (speedingEvents > 0) ecoAndPauses -= Math.min(18, speedingEvents * 6);
-  if (durationMin > 130) ecoAndPauses -= 8;
-  ecoAndPauses = Math.max(50, Math.min(99, ecoAndPauses));
+  // Normalize harsh events per 10 km driven so longer trips aren't unfairly penalized
+  const per10KmFactor = 10 / Math.max(1.0, distanceKm);
+
+  const harshBrakeCount = events.filter((e) => e.type === 'harsh_brake').length;
+  const rapidAccelCount = events.filter((e) => e.type === 'rapid_accel').length;
+  const sharpCornerCount = events.filter((e) => e.type === 'sharp_corner').length;
+
+  const avgAbsBrake =
+    movingPoints.reduce((sum, p) => sum + (p.gLong < 0 ? Math.abs(p.gLong) : 0), 0) /
+    movingPoints.length;
+  const avgAbsAccel =
+    movingPoints.reduce((sum, p) => sum + (p.gLong > 0 ? p.gLong : 0), 0) /
+    movingPoints.length;
+  const avgAbsLat =
+    movingPoints.reduce((sum, p) => sum + Math.abs(p.gLat), 0) / movingPoints.length;
+
+  const braking = Math.round(
+    Math.max(20, Math.min(100, 100 - harshBrakeCount * per10KmFactor * 12 - avgAbsBrake * 65))
+  );
+  const acceleration = Math.round(
+    Math.max(20, Math.min(100, 100 - rapidAccelCount * per10KmFactor * 10 - avgAbsAccel * 60))
+  );
+  const cornering = Math.round(
+    Math.max(20, Math.min(100, 100 - sharpCornerCount * per10KmFactor * 10 - avgAbsLat * 58))
+  );
+
+  // Speed delta variance (smooth driving vs stop-and-go jerkiness)
+  let deltaSum = 0;
+  for (let i = 1; i < movingPoints.length; i++) {
+    deltaSum += Math.abs(movingPoints[i].speedKmh - movingPoints[i - 1].speedKmh);
+  }
+  const avgDelta = movingPoints.length > 1 ? deltaSum / (movingPoints.length - 1) : 0;
+  const smoothness = Math.round(Math.max(20, Math.min(100, 100 - avgDelta * 2.2)));
 
   const overall = Math.round(
-    braking * 0.25 +
-      acceleration * 0.2 +
-      cornering * 0.18 +
-      smoothness * 0.19 +
-      ecoAndPauses * 0.18
+    braking * 0.28 + acceleration * 0.22 + cornering * 0.22 + smoothness * 0.28
   );
 
   return {
@@ -302,7 +324,8 @@ export function calculateTripScore(
     braking,
     cornering,
     smoothness,
-    ecoAndPauses,
+    sampleCount: movingPoints.length,
+    isValidForScore: true,
   };
 }
 
@@ -315,18 +338,15 @@ export function estimateInstantConsumptionL100(
 ): number {
   if (speedKmh < 2) return 0;
   if (gLong < -0.08 && speedKmh > 18) return 0.0;
-
-  const coldFactor = isWarm ? 1.0 : 1.24;
+  const coldFactor = isWarm ? 1.0 : 1.22;
   let speedFactor = 1.0;
-  if (speedKmh < 35) speedFactor = 1.22;
+  if (speedKmh < 35) speedFactor = 1.2;
   else if (speedKmh <= 90) speedFactor = 0.88;
   else if (speedKmh <= 120) speedFactor = 1.02;
-  else speedFactor = 1.02 + Math.pow((speedKmh - 120) / 32, 1.55) * 0.35;
-
-  const accelPenalty = Math.max(0, gLong) * 11.5;
-  const gradePenalty = gradePercent * 0.38;
-
-  const raw = (baselineL100 * speedFactor + accelPenalty + gradePenalty) * coldFactor;
+  else speedFactor = 1.02 + Math.pow((speedKmh - 120) / 32, 1.55) * 0.34;
+  const raw =
+    (baselineL100 * speedFactor + Math.max(0, gLong) * 10.5 + gradePercent * 0.35) *
+    coldFactor;
   return Number(Math.max(0, Math.min(19.9, raw)).toFixed(1));
 }
 
@@ -343,8 +363,7 @@ export function exportTripsCsv(trips: TripRecord[]): string {
     'Verbrauch_L_100km',
     'Sprit_Liter',
     'Spritkosten_EUR',
-    'Vollkosten_EUR',
-    'Telematik_Score',
+    'Score',
     'Notiz',
   ].join(';');
 
@@ -361,8 +380,7 @@ export function exportTripsCsv(trips: TripRecord[]): string {
       t.estimatedLPer100Km.toFixed(2).replace('.', ','),
       t.fuelUsedLiters.toFixed(2).replace('.', ','),
       t.fuelCostEur.toFixed(2).replace('.', ','),
-      t.fullCostEur.toFixed(2).replace('.', ','),
-      t.score.overall,
+      t.score.overall ?? 'n/a',
       `"${t.notes.replace(/"/g, '""')}"`,
     ].join(';')
   );
@@ -382,30 +400,12 @@ export async function shareOrDownloadFile(
       typeof navigator.canShare === 'function' &&
       navigator.canShare({ files: [file] })
     ) {
-      await navigator.share({
-        title: filename,
-        files: [file],
-      });
+      await navigator.share({ title: filename, files: [file] });
       return 'shared';
     }
   } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      return 'shared';
-    }
+    if (err instanceof DOMException && err.name === 'AbortError') return 'shared';
   }
-
-  try {
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-      await navigator.share({
-        title: filename,
-        text: content,
-      });
-      return 'shared';
-    }
-  } catch {
-    // Fallback to browser blob download or clipboard
-  }
-
   try {
     const blob = new Blob([content], { type: mimeType });
     const url = URL.createObjectURL(blob);
@@ -423,54 +423,16 @@ export async function shareOrDownloadFile(
   }
 }
 
-let sharedAudioCtx: AudioContext | null = null;
-
-export function playCockpitTone(kind: 'start' | 'stop' | 'warn' | 'milestone'): void {
+export function setNativeKeepScreenOn(enabled: boolean): void {
   try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    if (!sharedAudioCtx) {
-      sharedAudioCtx = new AudioCtx();
-    }
-    if (sharedAudioCtx.state === 'suspended') {
-      void sharedAudioCtx.resume();
-    }
-
-    const now = sharedAudioCtx.currentTime;
-    const osc = sharedAudioCtx.createOscillator();
-    const gain = sharedAudioCtx.createGain();
-    osc.connect(gain);
-    gain.connect(sharedAudioCtx.destination);
-
-    if (kind === 'warn') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(740, now);
-      osc.frequency.setValueAtTime(880, now + 0.11);
-      gain.gain.setValueAtTime(0.08, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
-      osc.start(now);
-      osc.stop(now + 0.27);
-    } else if (kind === 'start' || kind === 'milestone') {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(523.25, now);
-      osc.frequency.setValueAtTime(659.25, now + 0.09);
-      gain.gain.setValueAtTime(0.06, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-      osc.start(now);
-      osc.stop(now + 0.23);
-    } else {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(587.33, now);
-      osc.frequency.setValueAtTime(440, now + 0.1);
-      gain.gain.setValueAtTime(0.06, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-      osc.start(now);
-      osc.stop(now + 0.23);
-    }
+    const bridge = (
+      window as unknown as {
+        AndroidBridge?: { setKeepScreenOn?: (flag: boolean) => void };
+      }
+    ).AndroidBridge;
+    bridge?.setKeepScreenOn?.(enabled);
   } catch {
-    // Audio optional
+    // web fallback uses WakeLock API
   }
 }
 

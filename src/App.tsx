@@ -17,9 +17,13 @@ import type {
   TelemetryEvent,
   TripCategory,
   TripRecord,
+  VehicleCatalog,
+  VehiclePreset,
   VehicleProfile,
 } from './types';
 import {
+  MIN_TRIP_SAVE_KM,
+  MIN_TRIP_SAVE_SECONDS,
   calculateTripScore,
   computeBearingDeg,
   computeFuelAnalytics,
@@ -27,10 +31,15 @@ import {
   formatDeNumber,
   haversineKm,
   loadDatabase,
-  playCockpitTone,
   saveDatabase,
+  setNativeKeepScreenOn,
 } from './utils/telemetry';
-import { createCleanDatabase, createDemoDatabase } from './data/initialData';
+import {
+  buildMaintenanceFromVehicle,
+  buildTiresFromPreset,
+  createEmptyDatabase,
+  loadVehicleCatalog,
+} from './data/initialData';
 import { CockpitView } from './components/CockpitView';
 import type {
   LiveTelemetryState,
@@ -40,9 +49,11 @@ import type {
 import { FuelManagerView } from './components/FuelManagerView';
 import { TripsScoreView } from './components/TripsScoreView';
 import { RescueCardSvg, VehicleServiceView } from './components/VehicleServiceView';
+import { OnboardingView } from './components/OnboardingView';
 
 export function App() {
   const [db, setDb] = useState<AppDatabase>(() => loadDatabase());
+  const [catalog, setCatalog] = useState<VehicleCatalog>(() => loadVehicleCatalog());
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('tab') === 'fuel' ? 'fuel' : 'cockpit';
@@ -52,23 +63,24 @@ export function App() {
   // Crash-Watch modal state
   const [crashModalOpen, setCrashModalOpen] = useState(false);
   const [crashCountdown, setCrashCountdown] = useState(15);
-  const [crashCoords, setCrashCoords] = useState({ lat: 50.1109, lng: 8.6821, alt: 114 });
-  const [userGpsCoords, setUserGpsCoords] = useState<{ lat: number; lng: number } | null>({
-    lat: 50.1109,
-    lng: 8.6821,
+  const [crashCoords, setCrashCoords] = useState<{ lat: number; lng: number; alt: number }>({
+    lat: 0,
+    lng: 0,
+    alt: 0,
   });
+  const [userGpsCoords, setUserGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
 
-  // Live Telemetry State (Always defaults to real GPS on S24 Ultra)
+  // Live Telemetry State (Always defaults to real GPS)
   const [live, setLive] = useState<LiveTelemetryState>(() => ({
     isRecording: false,
-    sourceMode: typeof navigator !== 'undefined' && 'geolocation' in navigator ? 'gps' : 'simulation',
+    sourceMode:
+      typeof navigator !== 'undefined' && 'geolocation' in navigator ? 'gps' : 'simulation',
     autoStartedByRoutine: false,
-    wakeLockActive: false,
     gpsAccuracyM: null,
     headingDeg: null,
     gpsStatusText: 'GPS wird gesucht…',
     speedKmh: 0,
-    altitudeM: 114,
+    altitudeM: 0,
     gradePercent: 0,
     gLong: 0,
     gLat: 0,
@@ -86,16 +98,15 @@ export function App() {
     tripFullCostEur: 0,
     warmupProgressPct: 0,
     autoStopCountdownSec: null,
-    markerCount: 0,
   }));
 
   // Mutable refs for trajectory, 3D mount calibration & timers
   const pointsRef = useRef<RoutePoint[]>([]);
   const eventsRef = useRef<TelemetryEvent[]>([]);
   const currentCoordsRef = useRef<{ lat: number; lng: number; alt: number }>({
-    lat: 50.1109,
-    lng: 8.6821,
-    alt: 114,
+    lat: 0,
+    lng: 0,
+    alt: 0,
   });
   const simProfileRef = useRef<SimProfile>('cruise');
   const standstillSecRef = useRef<number>(0);
@@ -103,6 +114,7 @@ export function App() {
   const geoWatchIdRef = useRef<number | null>(null);
   const liveSnapshotRef = useRef<LiveTelemetryState>(live);
   const recordingGuardRef = useRef<boolean>(false);
+  const keepScreenOnRef = useRef<boolean>(db.vehicle.keepScreenOnDuringDrive);
 
   // 3D Accelerometer gravity baseline + smooth low-pass filter for organic G-Orb motion
   const rawGravityAccRef = useRef<{ x: number; y: number; z: number }>({ x: 0, y: 0, z: 9.81 });
@@ -113,11 +125,15 @@ export function App() {
     liveSnapshotRef.current = live;
   }, [live]);
 
+  useEffect(() => {
+    keepScreenOnRef.current = db.vehicle.keepScreenOnDuringDrive;
+  }, [db.vehicle.keepScreenOnDuringDrive]);
+
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
     window.setTimeout(() => {
       setToastMsg((prev) => (prev === msg ? null : prev));
-    }, 3000);
+    }, 3200);
   }, []);
 
   useEffect(() => {
@@ -129,24 +145,32 @@ export function App() {
     [db.fuelEntries, db.trips, db.vehicle]
   );
 
+  // Honest average score across valid scored trips only (null when none)
   const avgScore = useMemo(() => {
-    if (db.trips.length === 0) return 100;
-    return Math.round(db.trips.reduce((s, t) => s + t.score.overall, 0) / db.trips.length);
+    const scored = db.trips.filter(
+      (t) => t.score.isValidForScore && typeof t.score.overall === 'number'
+    );
+    if (scored.length === 0) return null;
+    return Math.round(
+      scored.reduce((s, t) => s + (t.score.overall ?? 0), 0) / scored.length
+    );
   }, [db.trips]);
 
-  // Screen Wake Lock
+  // Screen Wake Lock + Native Android FLAG_KEEP_SCREEN_ON
   const acquireWakeLock = useCallback(async () => {
+    if (!keepScreenOnRef.current) return;
+    setNativeKeepScreenOn(true);
     try {
       if ('wakeLock' in navigator && navigator.wakeLock) {
         wakeLockRef.current = await navigator.wakeLock.request('screen');
-        setLive((prev) => ({ ...prev, wakeLockActive: true }));
       }
     } catch {
-      setLive((prev) => ({ ...prev, wakeLockActive: false }));
+      // ignore if unsupported or blocked
     }
   }, []);
 
   const releaseWakeLock = useCallback(async () => {
+    setNativeKeepScreenOn(false);
     try {
       if (wakeLockRef.current) {
         await wakeLockRef.current.release();
@@ -155,12 +179,24 @@ export function App() {
     } catch {
       // ignore
     }
-    setLive((prev) => ({ ...prev, wakeLockActive: false }));
   }, []);
+
+  // React immediately if user toggles keepScreenOnDuringDrive while driving
+  useEffect(() => {
+    if (live.isRecording && db.vehicle.keepScreenOnDuringDrive) {
+      void acquireWakeLock();
+    } else {
+      void releaseWakeLock();
+    }
+  }, [acquireWakeLock, db.vehicle.keepScreenOnDuringDrive, live.isRecording, releaseWakeLock]);
 
   useEffect(() => {
     const onVis = () => {
-      if (document.visibilityState === 'visible' && recordingGuardRef.current) {
+      if (
+        document.visibilityState === 'visible' &&
+        recordingGuardRef.current &&
+        keepScreenOnRef.current
+      ) {
         void acquireWakeLock();
       }
     };
@@ -173,6 +209,11 @@ export function App() {
       if (recordingGuardRef.current) return;
       const targetMode = explicitMode ?? liveSnapshotRef.current.sourceMode;
       recordingGuardRef.current = true;
+
+      if (targetMode === 'simulation' && currentCoordsRef.current.lat === 0) {
+        currentCoordsRef.current = { lat: 50.1109, lng: 8.6821, alt: 112 };
+      }
+
       pointsRef.current = [
         {
           lat: currentCoordsRef.current.lat,
@@ -188,7 +229,6 @@ export function App() {
       standstillSecRef.current = 0;
       simProfileRef.current = 'cruise';
       void acquireWakeLock();
-      playCockpitTone('start');
 
       setActiveTab('cockpit');
       setLive((prev) => ({
@@ -208,7 +248,6 @@ export function App() {
         tripFullCostEur: 0,
         warmupProgressPct: Math.max(prev.warmupProgressPct, 8),
         autoStopCountdownSec: null,
-        markerCount: 0,
       }));
     },
     [acquireWakeLock, db.vehicle.baselineConsumptionL100]
@@ -220,14 +259,43 @@ export function App() {
     recordingGuardRef.current = false;
 
     void releaseWakeLock();
-    playCockpitTone('stop');
 
-    const distKm = Math.max(0.2, Number(snap.distanceKm.toFixed(2)));
-    const durMin = Math.max(1, Number((snap.elapsedSec / 60).toFixed(1)));
     const pts = [...pointsRef.current];
     const evs = [...eventsRef.current];
-    const maxSpd = Math.round(Math.max(snap.speedKmh, ...pts.map((p) => p.speedKmh), 15));
-    const avgSpd = Number((distKm / Math.max(0.02, snap.elapsedSec / 3600)).toFixed(1));
+    const rawDistKm = Number(snap.distanceKm.toFixed(2));
+    const movingSamples = pts.filter((p) => p.speedKmh >= 5).length;
+
+    const resetLive = () => {
+      setLive((prev) => ({
+        ...prev,
+        isRecording: false,
+        sourceMode:
+          typeof navigator !== 'undefined' && 'geolocation' in navigator ? 'gps' : 'simulation',
+        autoStartedByRoutine: false,
+        speedKmh: prev.sourceMode === 'simulation' ? 0 : prev.speedKmh,
+        gLong: 0,
+        gLat: 0,
+        instantL100: 0,
+        autoStopCountdownSec: null,
+      }));
+    };
+
+    // STRICT HONEST CHECK: never save short/stationary tests with fake 0.2 km / Score 92!
+    if (
+      snap.elapsedSec < MIN_TRIP_SAVE_SECONDS ||
+      rawDistKm < MIN_TRIP_SAVE_KM ||
+      movingSamples < 5
+    ) {
+      resetLive();
+      showToast('Fahrt zu kurz zum Speichern (mind. 30 s & 150 m)');
+      return;
+    }
+
+    const durMin = Number((snap.elapsedSec / 60).toFixed(1));
+    const maxSpd = Math.round(Math.max(snap.speedKmh, ...pts.map((p) => p.speedKmh)));
+    const avgSpd = Number(
+      Math.min(240, rawDistKm / Math.max(0.008, snap.elapsedSec / 3600)).toFixed(1)
+    );
 
     let elevGain = 0;
     for (let i = 1; i < pts.length; i++) {
@@ -236,23 +304,23 @@ export function App() {
     }
 
     const avgL100 = Number(snap.avgL100.toFixed(2));
-    const fuelUsed = Number(((distKm * avgL100) / 100).toFixed(2));
+    const fuelUsed = Number(((rawDistKm * avgL100) / 100).toFixed(2));
     const fuelCost = Number((fuelUsed * fuelAnalytics.avgPricePerLiter).toFixed(2));
     const fullCost = Number(
-      (fuelCost + distKm * db.vehicle.nonFuelCostPerKmEur).toFixed(2)
+      (fuelCost + rawDistKm * db.vehicle.nonFuelCostPerKmEur).toFixed(2)
     );
-    const score = calculateTripScore(pts, evs, distKm, durMin);
+    const score = calculateTripScore(pts, evs, rawDistKm, snap.elapsedSec);
 
     const newTrip: TripRecord = {
       id: `trip-${Date.now()}`,
       dateIso: new Date().toISOString(),
-      startLabel: snap.sourceMode === 'simulation' ? 'Demo-Fahrt' : 'Startpunkt',
-      endLabel: snap.sourceMode === 'simulation' ? 'Ziel (Demo)' : 'Parkposition',
+      startLabel: snap.sourceMode === 'simulation' ? 'Test-Fahrt' : 'Startpunkt',
+      endLabel: snap.sourceMode === 'simulation' ? 'Ziel (Test)' : 'Parkposition',
       category: 'Privat',
-      distanceKm: distKm,
+      distanceKm: rawDistKm,
       durationMin: durMin,
       idleMin: Number((snap.idleSec / 60).toFixed(1)),
-      avgSpeedKmh: Math.min(200, avgSpd),
+      avgSpeedKmh: avgSpd,
       maxSpeedKmh: maxSpd,
       elevationGainM: Math.round(elevGain),
       estimatedLPer100Km: avgL100,
@@ -270,47 +338,41 @@ export function App() {
     };
 
     const endCoords = { ...currentCoordsRef.current };
+    const hasValidCoords = endCoords.lat !== 0 || endCoords.lng !== 0;
 
     setDb((oldDb) => ({
       ...oldDb,
       vehicle: {
         ...oldDb.vehicle,
-        odometerKm: Number((oldDb.vehicle.odometerKm + distKm).toFixed(1)),
+        odometerKm: Number((oldDb.vehicle.odometerKm + rawDistKm).toFixed(1)),
       },
       tires: oldDb.tires.map((t) =>
         t.isMounted
-          ? { ...t, accumulatedKm: Number((t.accumulatedKm + distKm).toFixed(1)) }
+          ? { ...t, accumulatedKm: Number((t.accumulatedKm + rawDistKm).toFixed(1)) }
           : t
       ),
-      parking: {
-        savedAtIso: new Date().toISOString(),
-        lat: endCoords.lat,
-        lng: endCoords.lng,
-        addressHint:
-          snap.sourceMode === 'simulation'
-            ? 'Parkposition (Demo-Ende)'
-            : 'Letzte GPS-Parkposition',
-        levelOrSpotNote: oldDb.parking?.levelOrSpotNote ?? '',
-        ticketExpiresAtIso: null,
-        photoDataUrl: oldDb.parking?.photoDataUrl ?? null,
-      },
+      parking: hasValidCoords
+        ? {
+            savedAtIso: new Date().toISOString(),
+            lat: endCoords.lat,
+            lng: endCoords.lng,
+            addressHint:
+              snap.sourceMode === 'simulation'
+                ? 'Parkposition (Test-Ende)'
+                : 'Letzte GPS-Parkposition',
+            levelOrSpotNote: oldDb.parking?.levelOrSpotNote ?? '',
+            ticketExpiresAtIso: null,
+            photoDataUrl: oldDb.parking?.photoDataUrl ?? null,
+          }
+        : oldDb.parking,
       trips: [newTrip, ...oldDb.trips],
     }));
 
-    setLive((prev) => ({
-      ...prev,
-      isRecording: false,
-      sourceMode: typeof navigator !== 'undefined' && 'geolocation' in navigator ? 'gps' : 'simulation',
-      autoStartedByRoutine: false,
-      speedKmh: prev.sourceMode === 'simulation' ? 0 : prev.speedKmh,
-      gLong: 0,
-      gLat: 0,
-      instantL100: 0,
-      autoStopCountdownSec: null,
-    }));
-
+    resetLive();
     showToast(
-      `Fahrt gespeichert · ${formatDeNumber(distKm, 1)} km · Score ${score.overall}`
+      score.overall !== null
+        ? `Fahrt gespeichert · ${formatDeNumber(rawDistKm, 1)} km · Score ${score.overall}`
+        : `Fahrt gespeichert · ${formatDeNumber(rawDistKm, 1)} km`
     );
   }, [
     db.vehicle.nonFuelCostPerKmEur,
@@ -319,8 +381,9 @@ export function App() {
     showToast,
   ]);
 
-  // URL ?autostart=1 or APK launch auto-start
+  // URL ?autostart=1 or APK launch auto-start (only after onboarding completed)
   useEffect(() => {
+    if (!db.hasCompletedSetup) return undefined;
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1' || db.vehicle.autoStartOnAppLaunch) {
       const hasGeo = 'geolocation' in navigator;
@@ -335,7 +398,7 @@ export function App() {
 
   // ALWAYS-ON LIVE GPS + 3D G-SENSOR WHEN IN GPS MODE
   useEffect(() => {
-    if (live.sourceMode !== 'gps') return undefined;
+    if (!db.hasCompletedSetup || live.sourceMode !== 'gps') return undefined;
 
     let lastLat: number | null = null;
     let lastLng: number | null = null;
@@ -384,7 +447,7 @@ export function App() {
             speedKmh = rawSpeedMs < 0.55 ? 0 : rawSpeedMs * 3.6;
           } else if (deltaKm > 0 && lastFixMs !== null && nowMs > lastFixMs) {
             const dtHours = (nowMs - lastFixMs) / 3600000;
-            speedKmh = dtHours > 0 ? Math.min(205, deltaKm / dtHours) : 0;
+            speedKmh = dtHours > 0 ? Math.min(240, deltaKm / dtHours) : 0;
           }
 
           if (deltaKm > 0 || lastLat === null) {
@@ -395,10 +458,10 @@ export function App() {
           }
           currentCoordsRef.current = { lat, lng, alt };
 
-          // Auto-Start luminous orb driving mode at >= 12 km/h
+          // Auto-Start luminous nebula orb driving mode at >= 12 km/h
           if (
             !recordingGuardRef.current &&
-            db.vehicle.autoRecordAbove12Kmh !== false &&
+            db.vehicle.autoRecordAbove12Kmh &&
             speedKmh >= 12 &&
             accM <= 45
           ) {
@@ -421,14 +484,14 @@ export function App() {
             ...prev,
             gpsAccuracyM: null,
             gpsStatusText:
-              err.code === 1 ? 'Standort bitte erlauben' : 'Warte auf GPS-Signal…',
+              err.code === 1 ? 'Standort erlauben' : 'Warte auf GPS…',
           }));
         },
         { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
       );
     }
 
-    // 3D Mount-Aware G-Force Sensor for Smooth Real-Time Orb Physics
+    // 3D Mount-Aware G-Force Sensor for Smooth Real-Time Nebula Orb Physics
     const handleMotion = (ev: DeviceMotionEvent) => {
       const inc = ev.accelerationIncludingGravity;
       const lin = ev.acceleration;
@@ -467,8 +530,10 @@ export function App() {
       const smLong = smoothedGRef.current.gLong * 0.72 + gy * 0.28;
       smoothedGRef.current = { gLat: smLat, gLong: smLong };
 
-      const cleanLat = Math.abs(smLat) < 0.02 ? 0 : Number(Math.max(-1.2, Math.min(1.2, smLat)).toFixed(2));
-      const cleanLong = Math.abs(smLong) < 0.02 ? 0 : Number(Math.max(-1.2, Math.min(1.2, smLong)).toFixed(2));
+      const cleanLat =
+        Math.abs(smLat) < 0.02 ? 0 : Number(Math.max(-1.2, Math.min(1.2, smLat)).toFixed(2));
+      const cleanLong =
+        Math.abs(smLong) < 0.02 ? 0 : Number(Math.max(-1.2, Math.min(1.2, smLong)).toFixed(2));
       const totalG = Math.hypot(cleanLat, cleanLong);
 
       if (totalG >= db.vehicle.crashThresholdG) {
@@ -504,6 +569,7 @@ export function App() {
       window.removeEventListener('devicemotion', handleMotion);
     };
   }, [
+    db.hasCompletedSetup,
     db.vehicle.autoRecordAbove12Kmh,
     db.vehicle.crashThresholdG,
     live.sourceMode,
@@ -633,12 +699,12 @@ export function App() {
         const isStopped = speedKmh < 2;
         const nextIdle = isStopped ? prev.idleSec + 1 : prev.idleSec;
         const autoStopLimit =
-          prev.sourceMode === 'simulation' ? 10 : db.vehicle.autoStopSeconds;
+          prev.sourceMode === 'simulation' ? 30 : db.vehicle.autoStopSeconds;
 
         let autoStopCountdownSec: number | null = null;
-        if (isStopped && (distKm > 0.03 || nextElapsed >= 8)) {
+        if (isStopped && distKm >= MIN_TRIP_SAVE_KM) {
           standstillSecRef.current += 1;
-          if (standstillSecRef.current >= 2) {
+          if (standstillSecRef.current >= 5) {
             autoStopCountdownSec = Math.max(0, autoStopLimit - standstillSecRef.current);
           }
         } else {
@@ -690,6 +756,60 @@ export function App() {
     return () => window.clearTimeout(id);
   }, [crashCountdown, crashModalOpen]);
 
+  const handleCompleteOnboarding = (
+    preset: VehiclePreset | null,
+    vehiclePatch: Partial<VehicleProfile>,
+    initialTankLiters: number | null
+  ) => {
+    const odo = vehiclePatch.odometerKm ?? 0;
+    const year = vehiclePatch.buildYear ?? 2023;
+    const oilSpec = vehiclePatch.oilSpec ?? preset?.oilSpec ?? '';
+
+    setDb((old) => ({
+      ...old,
+      hasCompletedSetup: true,
+      vehicle: {
+        ...old.vehicle,
+        ...vehiclePatch,
+        manualTankLiters: initialTankLiters,
+        manualTankSyncOdometerKm: initialTankLiters !== null ? odo : null,
+      },
+      maintenance: buildMaintenanceFromVehicle(
+        odo,
+        year,
+        oilSpec,
+        preset?.oilIntervalKm ?? 30000,
+        preset?.oilIntervalMonths ?? 24
+      ),
+      tires: buildTiresFromPreset(preset ?? {}, odo),
+    }));
+    setActiveTab('cockpit');
+    showToast(`${vehiclePatch.make ?? ''} ${vehiclePatch.modelName ?? ''} eingerichtet`.trim());
+  };
+
+  const handleApplyPreset = (preset: VehiclePreset) => {
+    setDb((old) => ({
+      ...old,
+      vehicle: {
+        ...old.vehicle,
+        presetId: preset.id,
+        make: preset.make,
+        modelName: preset.model,
+        generationCode: preset.generation,
+        engineVariant: preset.engine,
+        fuelType: preset.fuelType,
+        tankCapacityLiters: preset.tankCapacityLiters,
+        reserveLiters: preset.reserveLiters,
+        baselineConsumptionL100: preset.baselineConsumptionL100,
+        oilSpec: preset.oilSpec,
+        bodyTemplate: preset.bodyTemplate,
+        paintColorHex: preset.defaultColorHex,
+      },
+      tires: buildTiresFromPreset(preset, old.vehicle.odometerKm),
+    }));
+    showToast(`${preset.make} ${preset.model} übernommen`);
+  };
+
   const handleCalibrateMount = () => {
     mountZeroRef.current = { ...rawGravityAccRef.current };
     smoothedGRef.current = { gLat: 0, gLong: 0 };
@@ -699,7 +819,6 @@ export function App() {
       gLong: 0,
       isMountCalibrated: true,
     }));
-    playCockpitTone('start');
     showToast('0,00 g kalibriert');
   };
 
@@ -725,11 +844,19 @@ export function App() {
     if ('geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
         (pos) => saveSpot(pos.coords.latitude, pos.coords.longitude, 'Aktueller GPS-Standort'),
-        () => saveSpot(coords.lat, coords.lng, 'Letzte bekannte Position'),
-        { enableHighAccuracy: true, timeout: 4000 }
+        () => {
+          if (coords.lat !== 0 || coords.lng !== 0) {
+            saveSpot(coords.lat, coords.lng, 'Letzte bekannte Position');
+          } else {
+            showToast('Kein GPS-Signal verfügbar');
+          }
+        },
+        { enableHighAccuracy: true, timeout: 4500 }
       );
-    } else {
+    } else if (coords.lat !== 0 || coords.lng !== 0) {
       saveSpot(coords.lat, coords.lng, 'Letzte bekannte Position');
+    } else {
+      showToast('Kein GPS-Signal verfügbar');
     }
   };
 
@@ -839,18 +966,38 @@ export function App() {
     }));
   };
 
+  // Show clean 2-step setup wizard until the user configures their real vehicle
+  if (!db.hasCompletedSetup) {
+    return (
+      <>
+        {toastMsg && (
+          <div className="toast" role="status" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <CheckCircle2 size={15} color="var(--accent-bright)" />
+            <span>{toastMsg}</span>
+          </div>
+        )}
+        <OnboardingView initialCatalog={catalog} onComplete={handleCompleteOnboarding} />
+      </>
+    );
+  }
+
+  const tankCapLabel = Math.round(db.vehicle.tankCapacityLiters);
   const tabTitles: Record<TabId, string> = {
     cockpit: 'Telematik',
-    fuel: '50L Tank',
+    fuel: `${tankCapLabel}L Tank`,
     trips: 'Fahrten',
-    vehicle: 'Fabia IV',
+    vehicle: db.vehicle.modelName || 'Mein Auto',
   };
 
   return (
     <div className="app-shell">
       {toastMsg && (
-        <div className="toast-banner" role="status">
-          <CheckCircle2 size={15} color="var(--emerald-bright)" />
+        <div
+          className="toast"
+          role="status"
+          style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
+        >
+          <CheckCircle2 size={15} color="var(--accent-bright)" />
           <span>{toastMsg}</span>
         </div>
       )}
@@ -861,8 +1008,8 @@ export function App() {
           <div className="modal-sheet emergency-sheet form-stack">
             <div className="card-header" style={{ marginBottom: 0 }}>
               <div>
-                <span className="eyebrow" style={{ color: '#fda4af' }}>
-                  CRASH-WATCH (&ge; {db.vehicle.crashThresholdG} g)
+                <span className="label" style={{ color: '#fca5a5' }}>
+                  CRASH-WATCH (&ge; {formatDeNumber(db.vehicle.crashThresholdG, 1)} g)
                 </span>
                 <h2 className="card-title" style={{ fontSize: '1.2rem', marginTop: '2px' }}>
                   {crashCountdown > 0 ? `Notfall in ${crashCountdown} s` : 'Notfalldaten aktiv'}
@@ -878,29 +1025,37 @@ export function App() {
               </button>
             </div>
 
-            <div className="stat-tile">
-              <span className="eyebrow">GPS-Standort</span>
-              <div className="mono" style={{ fontWeight: 740, marginTop: '2px' }}>
-                {crashCoords.lat.toFixed(5)}, {crashCoords.lng.toFixed(5)}
+            <div className="stat-box">
+              <span className="label">GPS-Standort</span>
+              <div className="mono" style={{ fontWeight: 700, marginTop: '3px' }}>
+                {crashCoords.lat !== 0 || crashCoords.lng !== 0
+                  ? `${crashCoords.lat.toFixed(5)}, ${crashCoords.lng.toFixed(5)}`
+                  : 'Kein GPS-Fix'}
               </div>
             </div>
 
             <div style={{ display: 'flex', gap: '8px' }}>
-              <a href="tel:112" className="btn btn-danger" style={{ flex: 1, textDecoration: 'none' }}>
-                <PhoneCall size={16} />
-                112 Notruf
-              </a>
               <a
-                href={`tel:${db.vehicle.emergencyContactPhone}`}
-                className="btn"
+                href="tel:112"
+                className="btn btn-danger"
                 style={{ flex: 1, textDecoration: 'none' }}
               >
                 <PhoneCall size={16} />
-                Notfallkontakt
+                112 Notruf
               </a>
+              {db.vehicle.emergencyContactPhone && (
+                <a
+                  href={`tel:${db.vehicle.emergencyContactPhone}`}
+                  className="btn"
+                  style={{ flex: 1, textDecoration: 'none' }}
+                >
+                  <PhoneCall size={16} />
+                  {db.vehicle.emergencyContactName || 'Kontakt'}
+                </a>
+              )}
             </div>
 
-            <RescueCardSvg />
+            <RescueCardSvg vehicle={db.vehicle} />
           </div>
         </div>
       )}
@@ -908,13 +1063,14 @@ export function App() {
       {/* Minimal Header (Hidden automatically during pure AMOLED fullscreen driving) */}
       {!live.isRecording && (
         <header className="top-bar">
-          <div>
+          <div style={{ minWidth: 0 }}>
             <h1 className="top-bar-title">{tabTitles[activeTab]}</h1>
             <p className="top-bar-sub">
-              Škoda Fabia IV · {Math.round(db.vehicle.odometerKm).toLocaleString('de-DE')} km
+              {db.vehicle.make} {db.vehicle.modelName} ·{' '}
+              {Math.round(db.vehicle.odometerKm).toLocaleString('de-DE')} km
             </p>
           </div>
-          <span className="chip chip-emerald">Offline</span>
+          <span className="chip chip-ok">Offline</span>
         </header>
       )}
 
@@ -931,12 +1087,7 @@ export function App() {
             onCalibrateMount={handleCalibrateMount}
             onTriggerSimManeuver={(profile) => {
               simProfileRef.current = profile;
-              if (profile === 'stopped') standstillSecRef.current = 2;
-            }}
-            onCancelAutoStop={() => {
-              standstillSecRef.current = 0;
-              simProfileRef.current = 'cruise';
-              setLive((prev) => ({ ...prev, autoStopCountdownSec: null }));
+              if (profile === 'stopped') standstillSecRef.current = 5;
             }}
           />
         )}
@@ -977,12 +1128,15 @@ export function App() {
         {activeTab === 'vehicle' && (
           <VehicleServiceView
             db={db}
+            catalog={catalog}
+            onCatalogUpdate={setCatalog}
             vehicle={db.vehicle}
             maintenance={db.maintenance}
             tires={db.tires}
             parking={db.parking}
             currentCoords={userGpsCoords}
             onUpdateVehicle={handleUpdateVehicle}
+            onApplyPreset={handleApplyPreset}
             onMarkMaintenanceDone={handleMarkMaintenanceDone}
             onSwapTireSet={handleSwapTireSet}
             onUpdateWheel={handleUpdateWheel}
@@ -994,16 +1148,14 @@ export function App() {
               setCrashModalOpen(true);
             }}
             onImportDatabase={(imported) => {
-              setDb(imported);
+              setDb({ ...imported, hasCompletedSetup: true });
               showToast('Backup geladen');
             }}
-            onResetCleanDatabase={() => {
-              setDb(createCleanDatabase(db.vehicle));
-              showToast('Beispieldaten geleert');
-            }}
-            onRestoreDemoDatabase={() => {
-              setDb(createDemoDatabase());
-              showToast('Beispieldaten geladen');
+            onResetAllData={() => {
+              void releaseWakeLock();
+              setDb(createEmptyDatabase());
+              setActiveTab('cockpit');
+              showToast('App zurückgesetzt');
             }}
           />
         )}
@@ -1029,7 +1181,7 @@ export function App() {
               onClick={() => setActiveTab('fuel')}
             >
               <Fuel size={20} />
-              <span>50L Tank</span>
+              <span>Tank</span>
             </button>
             <button
               id="nav-trips"
@@ -1047,7 +1199,7 @@ export function App() {
               onClick={() => setActiveTab('vehicle')}
             >
               <Car size={20} />
-              <span>Fabia</span>
+              <span>Auto</span>
             </button>
           </div>
         </nav>

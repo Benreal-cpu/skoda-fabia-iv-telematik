@@ -14,26 +14,23 @@ interface TripsScoreViewProps {
   onDeleteTrip: (tripId: string) => void;
 }
 
-const OfflineRouteSvg: React.FC<{ routes: RoutePoint[][]; showPins?: boolean }> = ({
-  routes,
-  showPins = true,
-}) => {
+const OfflineRouteSvg: React.FC<{ routes: RoutePoint[][] }> = ({ routes }) => {
   const validRoutes = routes.filter((pts) => pts.length > 1);
   const allPts = validRoutes.flat();
   if (allPts.length < 2) {
     return (
       <div
         style={{
-          height: '150px',
+          height: '140px',
           display: 'grid',
           placeItems: 'center',
-          color: 'var(--text-muted)',
+          color: 'var(--text-3)',
           fontSize: '0.82rem',
-          background: '#05070a',
+          background: 'var(--bg)',
           borderRadius: '14px',
         }}
       >
-        Keine GPS-Route aufgezeichnet.
+        Keine GPS-Route vorhanden.
       </div>
     );
   }
@@ -54,12 +51,9 @@ const OfflineRouteSvg: React.FC<{ routes: RoutePoint[][]; showPins?: boolean }> 
     y: H - pad - ((lat - minLat) / latSpan) * (H - pad * 2),
   });
 
-  const firstRoute = validRoutes[0];
-  const start = project(firstRoute[0].lat, firstRoute[0].lng);
-  const end = project(
-    firstRoute[firstRoute.length - 1].lat,
-    firstRoute[firstRoute.length - 1].lng
-  );
+  const first = validRoutes[0];
+  const start = project(first[0].lat, first[0].lng);
+  const end = project(first[first.length - 1].lat, first[first.length - 1].lng);
 
   return (
     <svg
@@ -67,37 +61,33 @@ const OfflineRouteSvg: React.FC<{ routes: RoutePoint[][]; showPins?: boolean }> 
       style={{
         width: '100%',
         height: 'auto',
-        maxHeight: '210px',
+        maxHeight: '200px',
         display: 'block',
-        background: '#05070a',
+        background: 'var(--bg)',
         borderRadius: '14px',
-        border: '1px solid var(--border-subtle)',
+        border: '1px solid var(--border)',
       }}
-      aria-label="Offline Routenkarte"
     >
-      {validRoutes.map((pts, idx) => {
-        const poly = pts
-          .map((p) => {
-            const pt = project(p.lat, p.lng);
-            return `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`;
-          })
-          .join(' ');
-        return (
-          <polyline
-            key={idx}
-            fill="none"
-            stroke={validRoutes.length > 1 ? 'rgba(20, 216, 132, 0.55)' : '#14d884'}
-            strokeWidth="4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            points={poly}
-          />
-        );
-      })}
-      {showPins && validRoutes.length === 1 && (
+      {validRoutes.map((pts, idx) => (
+        <polyline
+          key={idx}
+          fill="none"
+          stroke={validRoutes.length > 1 ? 'rgba(16, 185, 129, 0.55)' : '#10b981'}
+          strokeWidth="4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          points={pts
+            .map((p) => {
+              const pt = project(p.lat, p.lng);
+              return `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`;
+            })
+            .join(' ')}
+        />
+      ))}
+      {validRoutes.length === 1 && (
         <>
-          <circle cx={start.x} cy={start.y} r="6" fill="#38bdf8" />
-          <circle cx={end.x} cy={end.y} r="6" fill="#3ef2a4" />
+          <circle cx={start.x} cy={start.y} r="5.5" fill="#38bdf8" />
+          <circle cx={end.x} cy={end.y} r="5.5" fill="#34d399" />
         </>
       )}
     </svg>
@@ -124,166 +114,156 @@ export const TripsScoreView: React.FC<TripsScoreViewProps> = ({
     [trips, detailTripId]
   );
 
-  const totalKm = useMemo(
-    () => trips.reduce((sum, t) => sum + t.distanceKm, 0),
+  const totalKm = useMemo(() => trips.reduce((s, t) => s + t.distanceKm, 0), [trips]);
+
+  const scoredTrips = useMemo(
+    () => trips.filter((t) => t.score.isValidForScore && t.score.overall !== null),
     [trips]
   );
 
   const avgScore = useMemo(() => {
-    if (trips.length === 0) return 100;
-    return Math.round(trips.reduce((s, t) => s + t.score.overall, 0) / trips.length);
-  }, [trips]);
+    if (scoredTrips.length === 0) return null;
+    return Math.round(
+      scoredTrips.reduce((s, t) => s + (t.score.overall ?? 0), 0) / scoredTrips.length
+    );
+  }, [scoredTrips]);
 
   const handleExportCsv = () => {
     const csv = exportTripsCsv(filteredTrips);
-    const filename = `telematik-fahrtenbuch-${new Date().toISOString().slice(0, 10)}.csv`;
+    const filename = `telematik-fahrten-${new Date().toISOString().slice(0, 10)}.csv`;
     void shareOrDownloadFile(filename, csv, 'text/csv;charset=utf-8');
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      {/* Compact Score & Actions Summary Card */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
       <section className="card">
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '14px',
-          }}
-        >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '14px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-            <svg width="68" height="68" viewBox="0 0 68 68" aria-label={`Score ${avgScore}`}>
-              <circle cx="34" cy="34" r="28" fill="none" stroke="#1b2230" strokeWidth="6" />
-              <circle
-                cx="34"
-                cy="34"
-                r="28"
-                fill="none"
-                stroke={
-                  avgScore >= 85
-                    ? 'var(--emerald-bright)'
-                    : avgScore >= 72
-                      ? 'var(--amber)'
-                      : 'var(--crimson)'
-                }
-                strokeWidth="6"
-                strokeLinecap="round"
-                strokeDasharray={`${(avgScore / 100) * 175.93} 175.93`}
-                transform="rotate(-90 34 34)"
-              />
+            <svg width="64" height="64" viewBox="0 0 64 64">
+              <circle cx="32" cy="32" r="26" fill="none" stroke="#252a34" strokeWidth="5.5" />
+              {avgScore !== null && (
+                <circle
+                  cx="32"
+                  cy="32"
+                  r="26"
+                  fill="none"
+                  stroke={
+                    avgScore >= 82
+                      ? 'var(--accent-bright)'
+                      : avgScore >= 65
+                        ? 'var(--amber)'
+                        : 'var(--danger)'
+                  }
+                  strokeWidth="5.5"
+                  strokeLinecap="round"
+                  strokeDasharray={`${(avgScore / 100) * 163.36} 163.36`}
+                  transform="rotate(-90 32 32)"
+                />
+              )}
               <text
-                x="34"
-                y="39"
+                x="32"
+                y="37"
                 textAnchor="middle"
-                fill="#f7f9fc"
-                fontSize="19"
-                fontWeight="800"
+                fill="#f3f4f6"
+                fontSize="18"
+                fontWeight="740"
                 style={{ fontVariantNumeric: 'tabular-nums' }}
               >
-                {avgScore}
+                {avgScore !== null ? avgScore : '—'}
               </text>
             </svg>
 
             <div>
-              <span className="eyebrow">Fahr-Score Ø</span>
-              <div style={{ fontSize: '1.15rem', fontWeight: 750, marginTop: '2px' }} className="tabular">
+              <span className="label">Ø Fahr-Score</span>
+              <div style={{ fontSize: '1.15rem', fontWeight: 720, marginTop: '2px' }} className="tabular">
                 {formatDeNumber(totalKm, 1)} km
               </div>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                {trips.length} aufgezeichnete Fahrten
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-2)' }}>
+                {trips.length === 0
+                  ? 'Noch keine Fahrten'
+                  : `${trips.length} ${trips.length === 1 ? 'Fahrt' : 'Fahrten'}`}
               </div>
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <button
-              id="btn-export-csv"
-              type="button"
-              className="btn btn-sm"
-              onClick={handleExportCsv}
-            >
-              <Download size={14} />
-              CSV
-            </button>
-            <button
-              id="btn-open-heatmap"
-              type="button"
-              className="btn btn-sm"
-              onClick={() => setHeatmapOpen(true)}
-            >
-              <Map size={14} />
-              Karte
-            </button>
-          </div>
+          {trips.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <button type="button" className="btn btn-sm" onClick={handleExportCsv}>
+                <Download size={14} />
+                CSV
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => setHeatmapOpen(true)}>
+                <Map size={14} />
+                Karte
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
-      {/* Clean Filter Strip */}
-      <div className="segmented-scroll">
-        {(['Alle', 'Arbeitsweg', 'Privat', 'Dienstlich', 'Urlaub'] as const).map((cat) => (
-          <button
-            key={cat}
-            type="button"
-            className={`seg-btn ${filterCat === cat ? 'active' : ''}`}
-            onClick={() => setFilterCat(cat)}
-          >
-            {cat}
-          </button>
-        ))}
-      </div>
+      {trips.length > 0 && (
+        <div className="pill-scroll">
+          {(['Alle', 'Arbeitsweg', 'Privat', 'Dienstlich', 'Urlaub'] as const).map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              className={`pill-btn ${filterCat === cat ? 'active' : ''}`}
+              onClick={() => setFilterCat(cat)}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+      )}
 
-      {/* Tidy Trip List (Tap any trip to open full details & route map) */}
       <section className="card">
         {filteredTrips.length === 0 ? (
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: 0 }}>
-            Keine Fahrten in dieser Kategorie vorhanden.
-          </p>
+          <div className="empty-state">
+            <h3>Noch keine aufgezeichneten Fahrten</h3>
+            <p>
+              Fahrten werden ab mindestens 30 Sekunden &amp; 150 Metern echter Bewegung gespeichert
+              und fair bewertet.
+            </p>
+          </div>
         ) : (
           <div className="list-stack">
             {filteredTrips.map((trip) => (
               <div
                 key={trip.id}
-                className="list-row list-row-clickable"
+                className="list-row list-row-tap"
                 onClick={() => setDetailTripId(trip.id)}
                 role="button"
                 tabIndex={0}
               >
                 <div style={{ minWidth: 0 }}>
-                  <div
-                    style={{
-                      fontWeight: 680,
-                      fontSize: '0.92rem',
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
-                  >
-                    {trip.startLabel} → {trip.endLabel}
+                  <div style={{ fontWeight: 650, fontSize: '0.92rem' }}>
+                    {new Date(trip.dateIso).toLocaleDateString('de-DE', {
+                      weekday: 'short',
+                      day: '2-digit',
+                      month: '2-digit',
+                    })}{' '}
+                    · {formatDeNumber(trip.distanceKm, 1)} km
                   </div>
-                  <div
-                    style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: '2px' }}
-                    className="tabular"
-                  >
-                    {new Date(trip.dateIso).toLocaleDateString('de-DE')} ·{' '}
-                    <strong>{formatDeNumber(trip.distanceKm, 1)} km</strong> ·{' '}
-                    {Math.round(trip.durationMin)} Min · {formatDeNumber(trip.estimatedLPer100Km, 1)} L/100
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-2)', marginTop: '2px' }} className="tabular">
+                    {Math.round(trip.durationMin)} Min · Ø {Math.round(trip.avgSpeedKmh)} km/h ·{' '}
+                    {trip.category}
                   </div>
                 </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <span
                     className={`chip ${
-                      trip.score.overall >= 85
-                        ? 'chip-emerald'
-                        : trip.score.overall >= 72
-                          ? 'chip-amber'
-                          : 'chip-crimson'
+                      trip.score.overall === null
+                        ? ''
+                        : trip.score.overall >= 82
+                          ? 'chip-ok'
+                          : trip.score.overall >= 65
+                            ? 'chip-warn'
+                            : 'chip-bad'
                     }`}
                   >
-                    {trip.score.overall}
+                    {trip.score.overall !== null ? trip.score.overall : '—'}
                   </span>
-                  <ChevronRight size={16} color="var(--text-muted)" />
+                  <ChevronRight size={16} color="var(--text-3)" />
                 </div>
               </div>
             ))}
@@ -291,7 +271,6 @@ export const TripsScoreView: React.FC<TripsScoreViewProps> = ({
         )}
       </section>
 
-      {/* Single Trip Detail Bottom Sheet */}
       {detailTrip && (
         <div
           className="modal-overlay"
@@ -301,15 +280,15 @@ export const TripsScoreView: React.FC<TripsScoreViewProps> = ({
         >
           <div className="modal-sheet form-stack" onClick={(e) => e.stopPropagation()}>
             <div className="card-header" style={{ marginBottom: '2px' }}>
-              <div style={{ minWidth: 0 }}>
-                <span className="eyebrow">
+              <div>
+                <span className="label">
                   {new Date(detailTrip.dateIso).toLocaleString('de-DE', {
                     dateStyle: 'medium',
                     timeStyle: 'short',
                   })}
                 </span>
                 <h3 className="card-title" style={{ marginTop: '2px' }}>
-                  {detailTrip.startLabel} → {detailTrip.endLabel}
+                  {formatDeNumber(detailTrip.distanceKm, 2)} km · {Math.round(detailTrip.durationMin)} Min
                 </h3>
               </div>
               <button
@@ -325,45 +304,56 @@ export const TripsScoreView: React.FC<TripsScoreViewProps> = ({
             <OfflineRouteSvg routes={[detailTrip.points]} />
 
             <div className="stat-pair">
-              <div className="stat-tile">
-                <span className="eyebrow">Strecke & Tempo</span>
-                <div className="stat-tile-val">{formatDeNumber(detailTrip.distanceKm, 1)} km</div>
-                <div className="stat-tile-sub">
-                  Ø {Math.round(detailTrip.avgSpeedKmh)} · Max {detailTrip.maxSpeedKmh} km/h
-                </div>
+              <div className="stat-box">
+                <span className="label">Tempo</span>
+                <div className="stat-box-val">{Math.round(detailTrip.avgSpeedKmh)} km/h</div>
+                <div className="stat-box-sub">Max {detailTrip.maxSpeedKmh} km/h</div>
               </div>
-              <div className="stat-tile">
-                <span className="eyebrow">Verbrauch & Kosten</span>
-                <div className="stat-tile-val">
+              <div className="stat-box">
+                <span className="label">Verbrauch (Schätzung)</span>
+                <div className="stat-box-val">
                   {formatDeNumber(detailTrip.estimatedLPer100Km, 1)} L/100
                 </div>
-                <div className="stat-tile-sub">
-                  {formatDeNumber(detailTrip.fuelCostEur, 2)} € Sprit · Score {detailTrip.score.overall}
-                </div>
+                <div className="stat-box-sub">ca. {formatDeNumber(detailTrip.fuelCostEur, 2)} €</div>
               </div>
             </div>
 
-            {/* Clean 5-Pillar Score Bars */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
-              {[
-                { label: 'Bremsen', val: detailTrip.score.braking },
-                { label: 'Beschleunigung', val: detailTrip.score.acceleration },
-                { label: 'Kurven', val: detailTrip.score.cornering },
-                { label: 'Gleichmäßigkeit', val: detailTrip.score.smoothness },
-                { label: 'Eco & Warmfahren', val: detailTrip.score.ecoAndPauses },
-              ].map((p) => (
-                <div key={p.label} style={{ display: 'grid', gridTemplateColumns: '115px 1fr 34px', alignItems: 'center', gap: '8px', fontSize: '0.78rem' }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>{p.label}</span>
-                  <div className="bar-track" style={{ height: '7px' }}>
-                    <div
-                      className={`bar-fill ${p.val < 80 ? 'bar-fill-amber' : ''}`}
-                      style={{ width: `${p.val}%` }}
-                    />
+            {detailTrip.score.isValidForScore ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {[
+                  { label: 'Bremsen', val: detailTrip.score.braking ?? 0 },
+                  { label: 'Beschleunigung', val: detailTrip.score.acceleration ?? 0 },
+                  { label: 'Kurven', val: detailTrip.score.cornering ?? 0 },
+                  { label: 'Gleichmäßigkeit', val: detailTrip.score.smoothness ?? 0 },
+                ].map((p) => (
+                  <div
+                    key={p.label}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '115px 1fr 34px',
+                      alignItems: 'center',
+                      gap: '10px',
+                      fontSize: '0.8rem',
+                    }}
+                  >
+                    <span style={{ color: 'var(--text-2)' }}>{p.label}</span>
+                    <div className="bar-track" style={{ height: '6px' }}>
+                      <div
+                        className={`bar-fill ${p.val < 70 ? 'bar-fill-amber' : ''}`}
+                        style={{ width: `${p.val}%` }}
+                      />
+                    </div>
+                    <strong className="tabular" style={{ textAlign: 'right' }}>
+                      {p.val}
+                    </strong>
                   </div>
-                  <strong className="tabular" style={{ textAlign: 'right' }}>{p.val}</strong>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <p style={{ fontSize: '0.82rem', color: 'var(--text-2)', margin: 0 }}>
+                {detailTrip.score.reason}
+              </p>
+            )}
 
             <div className="form-2col">
               <div className="field">
@@ -388,7 +378,6 @@ export const TripsScoreView: React.FC<TripsScoreViewProps> = ({
                   id="detail-note"
                   className="input"
                   type="text"
-                  placeholder="Optional..."
                   value={detailTrip.notes}
                   onChange={(e) => onUpdateTripNote(detailTrip.id, e.target.value)}
                 />
@@ -398,7 +387,7 @@ export const TripsScoreView: React.FC<TripsScoreViewProps> = ({
             <button
               type="button"
               className="btn btn-sm"
-              style={{ color: '#fda4af', borderColor: 'rgba(244, 63, 94, 0.3)' }}
+              style={{ color: '#fca5a5' }}
               onClick={() => {
                 onDeleteTrip(detailTrip.id);
                 setDetailTripId(null);
@@ -411,7 +400,6 @@ export const TripsScoreView: React.FC<TripsScoreViewProps> = ({
         </div>
       )}
 
-      {/* Heatmap Modal Sheet */}
       {heatmapOpen && (
         <div
           className="modal-overlay"
@@ -421,10 +409,7 @@ export const TripsScoreView: React.FC<TripsScoreViewProps> = ({
         >
           <div className="modal-sheet form-stack" onClick={(e) => e.stopPropagation()}>
             <div className="card-header" style={{ marginBottom: '2px' }}>
-              <div>
-                <h3 className="card-title">Alle Routen (Offline-Heatmap)</h3>
-                <p className="card-sub">{trips.length} gespeicherte Strecken</p>
-              </div>
+              <h3 className="card-title">Alle Routen</h3>
               <button
                 type="button"
                 className="btn btn-sm"
@@ -434,7 +419,7 @@ export const TripsScoreView: React.FC<TripsScoreViewProps> = ({
                 <X size={16} />
               </button>
             </div>
-            <OfflineRouteSvg routes={trips.map((t) => t.points)} showPins={false} />
+            <OfflineRouteSvg routes={trips.map((t) => t.points)} />
           </div>
         </div>
       )}
